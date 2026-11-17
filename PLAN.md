@@ -1,6 +1,6 @@
 # gen_wallArt — Parametric Wall Art Generator (browser)
 
-Goal: a browser tool inspired by the *Parete* campaign. You design a wall panel
+Goal: a browser tool for designing a wall panel
 made of many small 3D-printed pieces, then download a print kit: one 3MF file per
 colour, a map of each plate, and a 1:1 assembly map. It is our own implementation:
 no server, no account, everything runs client-side.
