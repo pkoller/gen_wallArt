@@ -6,6 +6,8 @@ export const FILAMENTS = [
   { name: 'Transparent orange', hex: '#ff7418', finish: 'translucent' },
   { name: 'Eryone Silk Gold', hex: '#d9a440', finish: 'silk' },
   { name: 'Eryone Silk Copper', hex: '#b5643a', finish: 'silk' },
+  // coextruded: two colours side by side in one strand (Seide zweifarbig)
+  { name: 'Silk dual blue/red', hex: '#6a3aa0', finish: 'silk', dual: ['#2456d6', '#c8202c'] },
 ];
 
 export function filamentFor(hex) {

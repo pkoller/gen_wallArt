@@ -26,7 +26,7 @@ const PALETTES = {
   'Neon pop': ['#1b1b1b', '#2f80ed', '#00c2a8', '#ffb400', '#ff3d7f', '#f5f5f5'],
   'Gold & ink': ['#14213d', '#1f3a5f', '#b08d57', '#e5c07b', '#f4ecd8', '#000000'],
   'Coral reef': ['#03494a', '#0f7173', '#f05d5e', '#f9a387', '#fde8d7', '#272932'],
-  'My filaments': ['#b5643a', '#ff7418', '#d9a440', '#b5643a', '#ff7418', '#d9a440'],
+  'My filaments': ['#b5643a', '#ff7418', '#d9a440', '#6a3aa0', '#b5643a', '#d9a440'],
 };
 
 const PRESETS = {
@@ -700,7 +700,9 @@ function pieceMaterial(hex) {
   const f = filamentFor(hex);
   if (f?.finish === 'silk') {
     if (!silkEnv) silkEnv = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
-    return new THREE.MeshStandardMaterial({ color: hex, metalness: 0.55, roughness: 0.3, envMap: silkEnv, envMapIntensity: 0.9, flatShading: true });
+    const m = new THREE.MeshStandardMaterial({ color: hex, metalness: 0.55, roughness: 0.3, envMap: silkEnv, envMapIntensity: 0.9, flatShading: true });
+    if (f.dual) dualColour(m, f.dual);
+    return m;
   }
   if (f?.finish === 'translucent') {
     return new THREE.MeshPhysicalMaterial({
@@ -709,6 +711,27 @@ function pieceMaterial(hex) {
     });
   }
   return new THREE.MeshStandardMaterial({ color: hex, roughness: 0.55, flatShading: true });
+}
+
+// Dual-colour (coextruded) silk: each face shows one colour or the other
+// depending on which way it faces you, so the colour shifts as you move.
+function dualColour(m, [a, b]) {
+  m.color.set('#ffffff');
+  m.customProgramCacheKey = () => 'dual-silk';
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.dualA = { value: new THREE.Color(a) };
+    sh.uniforms.dualB = { value: new THREE.Color(b) };
+    sh.fragmentShader = 'uniform vec3 dualA;\nuniform vec3 dualB;\n' + sh.fragmentShader.replace(
+      '#include <normal_fragment_begin>',
+      '#include <normal_fragment_begin>\n  diffuseColor.rgb *= mix(dualA, dualB, smoothstep(-0.3, 0.3, normal.x + 0.35 * normal.y));',
+    );
+  };
+}
+
+// Swatch background: a split for dual-colour filaments
+function swatchBg(hex) {
+  const d = filamentFor(hex)?.dual;
+  return d ? `linear-gradient(135deg, ${d[0]} 50%, ${d[1]} 50%)` : hex;
 }
 
 // Keep the filament drop-downs in step with the colour pickers
@@ -807,7 +830,7 @@ function regenerate() {
     <div><b>${layout.pieces.length}</b> pieces</div>
     <div><b>${plates.length}</b> plates</div>
     <div><b>${fmtGrams(est.grams)}</b> ${(MATERIALS[S.material] || MATERIALS.pla).name} · ${est.metres.toFixed(0)} m</div>
-    <div class="swatches">${counts.map((n, c) => `<span title="${filamentFor(S.palette[c]) ? filamentFor(S.palette[c]).name + ': ' : ''}${n} pieces, ${fmtGrams(est.perColor[c] || 0)}"><i style="background:${S.palette[c]}"></i>${n} · ${fmtGrams(est.perColor[c] || 0)}</span>`).join('')}${est.tileGrams ? `<span title="wall tiles"><i style="background:${S.tileColor}"></i>tiles · ${fmtGrams(est.tileGrams)}</span>` : ''}</div>
+    <div class="swatches">${counts.map((n, c) => `<span title="${filamentFor(S.palette[c]) ? filamentFor(S.palette[c]).name + ': ' : ''}${n} pieces, ${fmtGrams(est.perColor[c] || 0)}"><i style="background:${swatchBg(S.palette[c])}"></i>${n} · ${fmtGrams(est.perColor[c] || 0)}</span>`).join('')}${est.tileGrams ? `<span title="wall tiles"><i style="background:${S.tileColor}"></i>tiles · ${fmtGrams(est.tileGrams)}</span>` : ''}</div>
     ${tiles ? `<div><b>${tiles.plan.tiles.length}</b> wall tiles · ${tiles.plan.tiles.reduce((a, t) => a + t.screws.length, 0)} screws · ${tiles.plan.connectors.length} connectors</div>` : ''}
     ${layout.freeBlades ? `<div class="warn">${layout.freeBlades} edge blades overhang their trimmed base by more than 45°: print those with supports</div>` : ''}
     ${layout.trimmed || layout.dropped ? `<div>${layout.trimmed} edge pieces trimmed${layout.dropped ? `, ${layout.dropped} slivers left out` : ''}</div>` : ''}
