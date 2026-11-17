@@ -31,7 +31,7 @@ const PRESETS = {
   'Target': { bladeShape: 'base', bladeSize: 1, shape: 'oval', width: 800, height: 500, heightPattern: 'rings', heightFreq: 2.5, dirPattern: 'radial', colorMode: 'rings', colorCount: 3, colorFreq: 2.5, palette: ['#c8202b', '#f2f0ea', '#222222', '#f2b31c', '#1f8a6e', '#1d3fbf'], reach: 1.2, minHeight: 5, maxHeight: 25 },
   'Ocean flow': { bladeShape: 'base', bladeSize: 1, shape: 'rect', width: 900, height: 450, cell: 50, heightPattern: 'waves', heightFreq: 1.2, heightAngle: 15, dirPattern: 'flow', dirFreq: 1.1, colorMode: 'height', colorCount: 4, palette: ['#0b2545', '#13315c', '#2f6fae', '#e8f1f2', '#1f8a6e', '#232323'], reach: 1.35, bladeWidth: 0.35, minHeight: 4, maxHeight: 30 },
   'Dunes': { bladeShape: 'base', bladeSize: 1, shape: 'arch', width: 450, height: 650, heightPattern: 'noise', heightFreq: 1.4, dirPattern: 'downhill', colorMode: 'height', colorCount: 3, palette: ['#c97b3c', '#e9c58f', '#f6efe3', '#232323', '#1f8a6e', '#1d3fbf'], reach: 1.1, bladeWidth: 0.8, minHeight: 3, maxHeight: 28 },
-  'Greenwall': { shape: 'oval', width: 400, height: 250, cell: 25, minHeight: 5, maxHeight: 25, heightFreq: 2.5, tipCut: 0.14, dirPattern: 'radial', reach: 1.2, colorMode: 'rings', colorCount: 2, colorFreq: 2.5, palette: ['#03494a', '#0f7173', '#f05d5e', '#f9a387', '#fde8d7', '#272932'], tileThickness: 3, tileColor: '#ababab', board: true, boardThickness: 6, boardMargin: 30, wood: 'pine' },
+  'Greenwall': { shape: 'oval', width: 800, height: 500, minHeight: 19, maxHeight: 62, heightFreq: 2.05, tipCut: 0.14, dirPattern: 'radial', reach: 1.2, colorMode: 'rings', colorCount: 2, colorFreq: 2.5, palette: ['#03494a', '#007d80', '#f05d5e', '#f9a387', '#fde8d7', '#272932'], tileThickness: 3, tileColor: '#ababab', board: true, boardThickness: 6, boardMargin: 30, wood: 'pine' },
 };
 
 // ---------- state ----------
@@ -749,7 +749,11 @@ document.getElementById('screenshot').onclick = () => renderer.domElement.toBlob
 
 // autosave settings for this browser (image excluded)
 setInterval(() => { try { localStorage.setItem('wallart', JSON.stringify(S)); } catch {} }, 2000);
-try { const saved = JSON.parse(localStorage.getItem('wallart') || 'null'); if (saved) S = { ...S, ...saved }; } catch {}
+// First visit: start from the Greenwall preset. Later visits: the autosaved design.
+const START_PRESET = 'Greenwall';
+let saved = null;
+try { saved = JSON.parse(localStorage.getItem('wallart') || 'null'); } catch {}
+S = saved ? { ...S, ...saved } : { ...structuredClone(DEFAULTS), ...structuredClone(PRESETS[START_PRESET]) };
 
 buildControls();
 try { Wasm = await loadManifold(); } catch (e) { console.warn('manifold-3d failed to load', e); }
