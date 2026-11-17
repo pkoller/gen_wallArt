@@ -73,6 +73,7 @@ const SECTIONS = [
     { k: 'bladeRotate', t: 'range', label: 'Rotation (°)', min: 0, max: 360, step: 1, show: () => S.bladeShape !== 'base' },
     { k: 'tipCut', t: 'range', label: 'Tip cut', min: 0, max: 0.95, step: 0.01 },
     { k: 'concavity', t: 'range', label: 'Concavity', min: -1, max: 3, step: 0.05 },
+    { k: 'gravity', t: 'range', label: 'Gravity (sag)', min: 0, max: 1, step: 0.01 },
   ]],
   ['Twist', [
     { k: 'twistAngle', t: 'range', label: 'Twist (°)', min: -360, max: 360, step: 1 },
@@ -769,6 +770,7 @@ function regenerate() {
     ${layout.trimmed || layout.dropped ? `<div>${layout.trimmed} edge pieces trimmed${layout.dropped ? `, ${layout.dropped} slivers left out` : ''}</div>` : ''}
     ${layout.shortened ? `<div class="warn">${layout.shortened} blades shortened so nothing touches</div>` : ''}
     ${layout.untwisted ? `<div class="warn">${layout.untwisted} twists reduced so nothing touches</div>` : ''}
+    ${layout.sagReduced ? `<div class="warn">${layout.sagReduced} blades sag less so they print and nothing touches</div>` : ''}
     ${layout.steepTwist ? `<div class="warn">${layout.steepTwist} pieces twist steeper than ~45°: may need supports (raise height or twist less)</div>` : ''}
     ${shallow ? `<div class="warn">${shallow} thin pieces get a small boss behind the click socket (raise min height to avoid)</div>` : ''}
     ${S.mount && !Wasm ? '<div class="warn">Solid modelling library did not load: tiles and back numbers are off</div>' : ''}

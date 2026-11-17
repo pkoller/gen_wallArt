@@ -58,7 +58,7 @@ export function pieceParts(s, p) {
   const twist = p.twist || 0;
   // (and curved sides need rings too)
   const twistRings = twist ? Math.max(4, Math.ceil(Math.abs(twist) / (Math.PI / 18))) : 1;
-  const rings = Math.max(twistRings, (s.concavity || 0) !== 0 ? 14 : 1);
+  const rings = Math.max(twistRings, (s.concavity || 0) !== 0 || s.gravity ? 14 : 1);
   const sharp = ct <= 0.001;
   const last = sharp ? rings - 1 : rings; // a sharp blade ends in an apex instead of a ring
   let prev = ring;
@@ -75,7 +75,7 @@ export function pieceParts(s, p) {
   }
   if (sharp) {
     const apex = verts.length;
-    verts.push([...apexPoint(p), zb + p.h]);
+    verts.push([...apexPoint(p, s), zb + p.h]);
     for (let k = 0; k < n; k++) tris.push([prev + k, prev + ((k + 1) % n), apex]);
   } else {
     for (const [a, b, c] of triangulate(foot)) tris.push([prev + a, prev + b, prev + c]); // flat top
