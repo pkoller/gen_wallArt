@@ -27,11 +27,11 @@ const PALETTES = {
 };
 
 const PRESETS = {
+  'Greenwall': { shape: 'oval', width: 800, height: 500, cell: 35, gap: 0.5, edgeCut: 14, minHeight: 5, maxHeight: 25, heightFreq: 2.5, tipCut: 0.04, concavity: 0.75, dirPattern: 'radial', reach: 1.2, colorMode: 'rings', colorCount: 2, colorFreq: 2.5, palette: ['#03494a', '#0f7173', '#f05d5e', '#f9a387', '#fde8d7', '#272932'], tileThickness: 3, tileColor: '#ababab', board: true, boardThickness: 6, boardMargin: 30, wood: 'black' },
   'Star burst': { bladeShape: 'base', bladeSize: 1, shape: 'hexagon', width: 520, height: 450, heightPattern: 'spiral', heightFreq: 0.6, dirPattern: 'swirl', dirTwist: 1.5, colorMode: 'direction', colorCount: 2, palette: ['#1d3fbf', '#f2f0ea', '#e2462c', '#f2b31c', '#1f8a6e', '#232323'], reach: 1.4, bladeWidth: 0.6, minHeight: 4, maxHeight: 34 },
   'Target': { bladeShape: 'base', bladeSize: 1, shape: 'oval', width: 800, height: 500, heightPattern: 'rings', heightFreq: 2.5, dirPattern: 'radial', colorMode: 'rings', colorCount: 3, colorFreq: 2.5, palette: ['#c8202b', '#f2f0ea', '#222222', '#f2b31c', '#1f8a6e', '#1d3fbf'], reach: 1.2, minHeight: 5, maxHeight: 25 },
   'Ocean flow': { bladeShape: 'base', bladeSize: 1, shape: 'rect', width: 900, height: 450, cell: 50, heightPattern: 'waves', heightFreq: 1.2, heightAngle: 15, dirPattern: 'flow', dirFreq: 1.1, colorMode: 'height', colorCount: 4, palette: ['#0b2545', '#13315c', '#2f6fae', '#e8f1f2', '#1f8a6e', '#232323'], reach: 1.35, bladeWidth: 0.35, minHeight: 4, maxHeight: 30 },
   'Dunes': { bladeShape: 'base', bladeSize: 1, shape: 'arch', width: 450, height: 650, heightPattern: 'noise', heightFreq: 1.4, dirPattern: 'downhill', colorMode: 'height', colorCount: 3, palette: ['#c97b3c', '#e9c58f', '#f6efe3', '#232323', '#1f8a6e', '#1d3fbf'], reach: 1.1, bladeWidth: 0.8, minHeight: 3, maxHeight: 28 },
-  'Greenwall': { shape: 'oval', width: 400, height: 250, cell: 25, minHeight: 5, maxHeight: 25, heightFreq: 2.5, tipCut: 0.04, concavity: 0.75, dirPattern: 'radial', reach: 1.2, colorMode: 'rings', colorCount: 2, colorFreq: 2.5, palette: ['#03494a', '#0f7173', '#f05d5e', '#f9a387', '#fde8d7', '#272932'], tileThickness: 3, tileColor: '#ababab', board: true, boardThickness: 6, boardMargin: 30, wood: 'pine' },
 };
 
 // ---------- state ----------
