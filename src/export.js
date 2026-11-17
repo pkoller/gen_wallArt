@@ -297,6 +297,8 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}) {
       zip.file(`plate_${pad(++plateNo)}_tile${pad(t.n)}.3mf`, await make3MFBlob(model3MF(`Wall tile ${t.n}`, s.tileColor, [{ name: `Tile ${t.n}`, mesh, x: MARGIN - minX, y: MARGIN - minY }])));
       tileLines.push(`  tile ${t.n}: ${t.pieces.length} pieces, ${t.screws.length} screws, ${w.toFixed(0)} x ${h.toFixed(0)} mm`);
     }
+    const overScrew = plan.tiles.flatMap((t) => t.screws.filter((sc) => sc.replacesPin).map((sc) => sc.piece));
+    if (overScrew.length) notes.push(`Pieces ${overScrew.join(', ')} sit over a wall screw instead of a click pin: glue them on.`);
     if (plan.connectors.length) {
       onProgress('Connectors');
       const key = connectorSolid(W, s);

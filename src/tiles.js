@@ -3,7 +3,7 @@
 // screw holes, a click pin under every piece, and bow-tie pockets on the back
 // that join it to its neighbours with printed bow-tie keys.
 import { mountDims, mountPoint, textSection, scope, fromManifold } from './csg.js';
-import { pointInPolygon, insetConvex } from './shapes.js';
+import { pointInPolygon, insetConvex, edgeDistance } from './shapes.js';
 import { pieceBase } from './layout.js';
 
 const MARGIN = 6;     // mm from the plate edge
@@ -31,6 +31,35 @@ const place = (pts, x, y, ang) => {
   const c = Math.cos(ang), sn = Math.sin(ang);
   return pts.map(([px, py]) => [x + px * c - py * sn, y + px * sn + py * c]);
 };
+
+// Where a wall screw can go under piece p (panel frame, relative to its centre):
+// fully covered by the piece's base and its blade, so it cannot be seen, and
+// clear of the click pin and key pin. On a piece too small for both, the screw
+// takes the pin's place (replacesPin) and that piece is glued. null if no spot.
+function screwSpot(s, p, d, headR) {
+  const mp = mountPoint(s, p);
+  const base = pieceBase(s, p);
+  const c = Math.cos(p.theta), sn = Math.sin(p.theta);
+  const foot = p.foot.map(([x, y]) => [x * c - y * sn, x * sn + y * c]);
+  const covered = (x, y) =>
+    pointInPolygon(x, y, foot) && edgeDistance(x, y, foot) >= headR + 0.5 &&
+    (!base || (pointInPolygon(x, y, base) && edgeDistance(x, y, base) >= headR + 0.8));
+  if (!mp.socket) {
+    // no pin on this piece: the middle is best
+    if (covered(mp.x, mp.y)) return { x: mp.x, y: mp.y, replacesPin: false };
+  }
+  const clear = d.PIN_R + d.BARB + headR + 1.2;
+  for (const r of [clear, clear + 2, clear + 4, clear + 7]) {
+    for (const deg of [-90, -60, -120, -30, -150, 0, 180, 30, 150]) {
+      const a = (deg * Math.PI) / 180;
+      const x = mp.x + r * Math.cos(a), y = mp.y + r * Math.sin(a);
+      if (mp.key && Math.hypot(x - mp.x, y - mp.y - d.keyY) < d.KEY_R + headR + 1) continue;
+      if (covered(x, y)) return { x, y, replacesPin: false };
+    }
+  }
+  if (mp.socket && covered(mp.x, mp.y)) return { x: mp.x, y: mp.y, replacesPin: true };
+  return null;
+}
 
 // Works out tiles, screws and connectors without any solid modelling.
 export function planTiles(s, layout) {
@@ -82,7 +111,7 @@ export function planTiles(s, layout) {
     }
   }
 
-  // screws sit between two pieces of the same tile, preferring horizontal neighbours
+  // screws sit under a piece (hidden by its blade), one per piece at most
   const d = mountDims(s);
   const headR = s.screwDiameter + 0.3;
   // with an edge cut, screws and connectors must stay clear of the cut line
@@ -90,11 +119,13 @@ export function planTiles(s, layout) {
   const screwZone = cut ? insetConvex(cut, headR + 1.5) : null;
   const inZone = (zone, x, y) => !zone || pointInPolygon(x, y, zone);
   for (const t of tiles) {
-    let cand = pairs.filter(([p, q]) => p.tileKey === t.key && q.tileKey === t.key)
-      .map(([p, q]) => ({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, horiz: Math.abs(p.y - q.y) < 1e-6 }))
-      .filter((c) => inZone(screwZone, c.x, c.y));
-    if (cand.filter((c) => c.horiz).length >= s.screws) cand = cand.filter((c) => c.horiz);
-    if (!cand.length) cand = t.pieces.map((p) => ({ x: p.x, y: p.y - s.cell * 0.3 })).filter((c) => inZone(screwZone, c.x, c.y));
+    const host = t.pieces.length > 1 ? tileHost(t) : null; // keep the tile-number piece free
+    let cand = t.pieces.filter((p) => p !== host).map((p) => {
+      const spot = screwSpot(s, p, d, headR);
+      return spot ? { x: p.x + spot.x, y: p.y + spot.y, piece: p, replacesPin: spot.replacesPin } : null;
+    }).filter((c) => c && inZone(screwZone, c.x, c.y));
+    // prefer spots that keep every pin
+    if (cand.filter((c) => !c.replacesPin).length >= s.screws) cand = cand.filter((c) => !c.replacesPin);
     const want = Math.min(s.screws, cand.length);
     const pick = [];
     if (want === 1) {
@@ -115,7 +146,10 @@ export function planTiles(s, layout) {
         if (c) pick.push(c);
       }
     }
-    t.screws = pick.map(({ x, y }) => ({ x, y }));
+    t.screws = pick.map(({ x, y, piece, replacesPin }) => {
+      if (replacesPin) piece.screwAtPin = true; // that piece is glued instead of clicked
+      return { x, y, piece: piece.n, replacesPin };
+    });
   }
 
   // connectors: bow-ties across tile seams, `s.connectors` per pair of tiles
@@ -263,7 +297,7 @@ export function tileSolid(W, s, plan, tile, section, holes = undefined) {
       const key = d.hasKey ? k(W.Manifold.cylinder(d.KEY_H + 0.3, d.KEY_R, d.KEY_R - 0.2, 20).translate([0, d.keyY, -0.3])) : null;
       for (const p of tile.pieces) {
         const mp = mountPoint(s, p);
-        if (!mp.socket) continue; // too little of a cut piece left: it is glued
+        if (!mp.socket || p.screwAtPin) continue; // glued: too little left of a cut piece, or a screw is here
         adds.push(k(pin.translate([p.x + mp.x, p.y + mp.y, T])));
         if (key && mp.key) adds.push(k(key.translate([p.x + mp.x, p.y + mp.y, T])));
       }
