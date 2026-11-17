@@ -1,6 +1,6 @@
 // Plate packing, 3MF writer, SVG maps and the print-kit zip.
 import { pieceMesh, pieceParts, meshVolume } from './geometry.js';
-import { shapeOutline, bladeFootprint } from './layout.js';
+import { shapeOutline, bladeFootprint, pieceBase } from './layout.js';
 import { baseOutline, baseThickness } from './shapes.js';
 import { pieceSolid } from './csg.js';
 import { tileSolid, connectorSolid, bowtieOutline } from './tiles.js';
@@ -183,7 +183,7 @@ function textColor(hex) {
 
 // Outline of a piece's footprint in the panel frame (base plate, or blade if none)
 function pieceOutline(s, p) {
-  const b = baseOutline(s, p.theta, p.R);
+  const b = pieceBase(s, p);
   if (b && s.base > 0) return b;
   const c = Math.cos(p.theta), sn = Math.sin(p.theta);
   return bladeFootprint(s, p).map(([x, y]) => [x * c - y * sn, x * sn + y * c]);

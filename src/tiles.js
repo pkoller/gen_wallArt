@@ -2,7 +2,8 @@
 // Each tile follows the outline of the grid cells it carries, has countersunk
 // screw holes, a click pin under every piece, and bow-tie pockets on the back
 // that join it to its neighbours with printed bow-tie keys.
-import { mountDims, textSection, scope, fromManifold } from './csg.js';
+import { mountDims, mountPoint, textSection, scope, fromManifold } from './csg.js';
+import { pointInPolygon, insetConvex } from './shapes.js';
 
 const MARGIN = 6;     // mm from the plate edge
 const SEAM = 0.15;    // gap on each side of a tile seam
@@ -83,11 +84,16 @@ export function planTiles(s, layout) {
   // screws sit between two pieces of the same tile, preferring horizontal neighbours
   const d = mountDims(s);
   const headR = s.screwDiameter + 0.3;
+  // with an edge cut, screws and connectors must stay clear of the cut line
+  const cut = layout.cut || null;
+  const screwZone = cut ? insetConvex(cut, headR + 1.5) : null;
+  const inZone = (zone, x, y) => !zone || pointInPolygon(x, y, zone);
   for (const t of tiles) {
     let cand = pairs.filter(([p, q]) => p.tileKey === t.key && q.tileKey === t.key)
-      .map(([p, q]) => ({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, horiz: Math.abs(p.y - q.y) < 1e-6 }));
+      .map(([p, q]) => ({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, horiz: Math.abs(p.y - q.y) < 1e-6 }))
+      .filter((c) => inZone(screwZone, c.x, c.y));
     if (cand.filter((c) => c.horiz).length >= s.screws) cand = cand.filter((c) => c.horiz);
-    if (!cand.length) cand = t.pieces.map((p) => ({ x: p.x, y: p.y - s.cell * 0.3 }));
+    if (!cand.length) cand = t.pieces.map((p) => ({ x: p.x, y: p.y - s.cell * 0.3 })).filter((c) => inZone(screwZone, c.x, c.y));
     const want = Math.min(s.screws, cand.length);
     const pick = [];
     if (want === 1) {
@@ -122,6 +128,7 @@ export function planTiles(s, layout) {
       seams.get(k).push([p, q]);
     }
     const shape = bowtie(s, 0.5);
+    const connZone = cut ? insetConvex(cut, 1) : null;
     for (const [k, list] of seams) {
       const [ka, kb] = k.split('-').map(Number);
       const ok = list.map(([p, q]) => {
@@ -134,7 +141,7 @@ export function planTiles(s, layout) {
             const dd = Math.hypot(r.x - cx, r.y - cy);
             if (dd < bd) { bd = dd; best = r; }
           }
-          return best && (best.tileKey === ka || best.tileKey === kb);
+          return best && (best.tileKey === ka || best.tileKey === kb) && inZone(connZone, cx, cy);
         });
         const clear = [tileOf.get(ka), tileOf.get(kb)].every((t) => t.screws.every((sc) => Math.hypot(sc.x - x, sc.y - y) > shape[2][0] + headR + 1));
         return inside && clear ? { x, y, ang, a: ka, b: kb } : null;
@@ -156,7 +163,7 @@ export function planTiles(s, layout) {
   }
   connectors.forEach((c, i) => { c.n = i + 1; });
   for (const p of pieces) delete p.tileKey;
-  return { tiles, connectors, keyY: d.keyY };
+  return { tiles, connectors, keyY: d.keyY, cut };
 }
 
 // Flat tile outlines (CrossSection), one per tile. Caller frees them.
@@ -165,7 +172,8 @@ export function tileSections(W, s, plan) {
     const k = scope();
     try {
       const cells = t.pieces.map((p) => cellPolygon(s, p.x, p.y, 0.02));
-      const cs = k(new W.CrossSection(cells, 'Positive'));
+      let cs = k(new W.CrossSection(cells, 'Positive'));
+      if (plan.cut) cs = k(cs.intersect(k(new W.CrossSection([plan.cut], 'Positive'))));
       return cs.offset(-(SEAM + 0.02), 'Miter', 2);
     } finally { k.free(); }
   });
@@ -189,8 +197,10 @@ export function tileSolid(W, s, plan, tile, section) {
       pin = k(pin.subtract(slot));
       const key = d.hasKey ? k(W.Manifold.cylinder(d.KEY_H + 0.3, d.KEY_R, d.KEY_R - 0.2, 20).translate([0, d.keyY, -0.3])) : null;
       for (const p of tile.pieces) {
-        adds.push(k(pin.translate([p.x, p.y, T])));
-        if (key) adds.push(k(key.translate([p.x, p.y, T])));
+        const mp = mountPoint(s, p);
+        if (!mp.socket) continue; // too little of a cut piece left: it is glued
+        adds.push(k(pin.translate([p.x + mp.x, p.y + mp.y, T])));
+        if (key && mp.key) adds.push(k(key.translate([p.x + mp.x, p.y + mp.y, T])));
       }
     }
     if (adds.length) man = k(man.add(k(W.Manifold.union(adds))));
@@ -208,7 +218,8 @@ export function tileSolid(W, s, plan, tile, section) {
       cuts.push(k(cs.extrude(pocketDepth + 0.05).translate([0, 0, -0.05])));
     }
     // tile number on the back (wall side), readable from behind
-    const host = tile.pieces.reduce((a, p) => (Math.hypot(p.x - tile.cx, p.y - tile.cy) < Math.hypot(a.x - tile.cx, a.y - tile.cy) ? p : a));
+    const whole = tile.pieces.filter((p) => !p.cut);
+    const host = (whole.length ? whole : tile.pieces).reduce((a, p) => (Math.hypot(p.x - tile.cx, p.y - tile.cy) < Math.hypot(a.x - tile.cx, a.y - tile.cy) ? p : a));
     const th = Math.min(10, s.cell * 0.28);
     cuts.push(k(k(textSection(W, String(tile.n), th, true)).extrude(0.65).translate([host.x, host.y, -0.05])));
     if (cuts.length) man = k(man.subtract(k(W.Manifold.union(cuts))));

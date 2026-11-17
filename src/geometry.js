@@ -1,5 +1,5 @@
 // Piece meshes (indexed triangles), shared by the preview and the 3MF export.
-import { bladeFootprint, loftPoint, profile } from './layout.js';
+import { bladeFootprint, loftPoint, apexPoint, profile, pieceBase } from './layout.js';
 import { baseOutline, baseThickness, triangulate, ccw, bladeIsBase } from './shapes.js';
 
 // Adds a closed extrusion of `poly` (CCW, local mm) from z0 to z1.
@@ -27,7 +27,7 @@ export function pieceParts(s, p) {
   const parts = [];
   const zb = baseThickness(s);
 
-  const base = baseOutline(s, p.theta, p.R);
+  const base = pieceBase(s, p);
   if (base && zb > 0 && !bladeIsBase(s)) { // a full-size snapped blade already forms the base
     const verts = [], tris = [];
     const c = Math.cos(-p.theta), sn = Math.sin(-p.theta);
@@ -74,7 +74,7 @@ export function pieceParts(s, p) {
   }
   if (sharp) {
     const apex = verts.length;
-    verts.push([p.L, 0, zb + p.h]);
+    verts.push([...apexPoint(p), zb + p.h]);
     for (let k = 0; k < n; k++) tris.push([prev + k, prev + ((k + 1) % n), apex]);
   } else {
     for (const [a, b, c] of triangulate(foot)) tris.push([prev + a, prev + b, prev + c]); // flat top

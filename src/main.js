@@ -52,6 +52,7 @@ const SECTIONS = [
     { k: 'grid', t: 'select', label: 'Grid', options: [['hex', 'Hexagons'], ['square', 'Squares']] },
     { k: 'cell', t: 'select', label: 'Piece size', options: [[25, '25 mm'], [35, '35 mm'], [50, '50 mm'], [75, '75 mm'], [100, '100 mm']], num: true },
     { k: 'gap', t: 'range', label: 'Gap (mm)', min: 0.5, max: 10, step: 0.5 },
+    { k: 'edgeCut', t: 'range', label: 'Edge cut (mm)', min: 0, max: 100, step: 1 },
   ]],
   ['Base plate', [
     { k: 'baseShape', t: 'select', label: 'Shape', options: opts(BASE_SHAPES) },
@@ -592,7 +593,7 @@ function addHuman(half, T) {
 }
 
 function addBoard() {
-  const shape = new THREE.Shape(shapeOutline(S).map(([x, y]) => new THREE.Vector2(x * 1.0, y * 1.0)));
+  const shape = new THREE.Shape((layout.cut || shapeOutline(S)).map(([x, y]) => new THREE.Vector2(x * 1.0, y * 1.0)));
   const board = new THREE.Mesh(
     new THREE.ExtrudeGeometry(shape, { depth: 4, bevelEnabled: false }),
     new THREE.MeshStandardMaterial({ color: '#f4f2ee', roughness: 0.9 }),
@@ -700,6 +701,7 @@ function regenerate() {
     <div><b>${fmtGrams(est.grams)}</b> ${(MATERIALS[S.material] || MATERIALS.pla).name} · ${est.metres.toFixed(0)} m</div>
     <div class="swatches">${counts.map((n, c) => `<span title="${n} pieces, ${fmtGrams(est.perColor[c] || 0)}"><i style="background:${S.palette[c]}"></i>${n} · ${fmtGrams(est.perColor[c] || 0)}</span>`).join('')}${est.tileGrams ? `<span title="wall tiles"><i style="background:${S.tileColor}"></i>tiles · ${fmtGrams(est.tileGrams)}</span>` : ''}</div>
     ${tiles ? `<div><b>${tiles.plan.tiles.length}</b> wall tiles · ${tiles.plan.tiles.reduce((a, t) => a + t.screws.length, 0)} screws · ${tiles.plan.connectors.length} connectors</div>` : ''}
+    ${layout.trimmed || layout.dropped ? `<div>${layout.trimmed} edge pieces trimmed${layout.dropped ? `, ${layout.dropped} slivers left out` : ''}</div>` : ''}
     ${layout.shortened ? `<div class="warn">${layout.shortened} blades shortened so nothing touches</div>` : ''}
     ${layout.untwisted ? `<div class="warn">${layout.untwisted} twists reduced so nothing touches</div>` : ''}
     ${layout.steepTwist ? `<div class="warn">${layout.steepTwist} pieces twist steeper than ~45°: may need supports (raise height or twist less)</div>` : ''}

@@ -156,3 +156,84 @@ export function triangulate(pts) {
   if (idx.length === 3) tris.push([idx[0], idx[1], idx[2]]);
   return tris;
 }
+
+// ---------- polygon helpers for the edge cut ----------
+
+export function polygonArea(pts) {
+  return Math.abs(signedArea(pts));
+}
+
+export function polygonCentroid(pts) {
+  let a = 0, cx = 0, cy = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % pts.length];
+    const cr = x1 * y2 - x2 * y1;
+    a += cr; cx += (x1 + x2) * cr; cy += (y1 + y2) * cr;
+  }
+  if (Math.abs(a) < 1e-9) return [0, 0];
+  return [cx / (3 * a), cy / (3 * a)];
+}
+
+// Shrink a convex polygon by d (mm): every edge moves inward, corners re-meet.
+export function insetConvex(pts, d) {
+  const P = ccw(pts);
+  const n = P.length;
+  const lines = [];
+  for (let i = 0; i < n; i++) {
+    const [x1, y1] = P[i], [x2, y2] = P[(i + 1) % n];
+    const len = Math.hypot(x2 - x1, y2 - y1) || 1;
+    const nx = -(y2 - y1) / len, ny = (x2 - x1) / len; // inward (left) normal
+    lines.push([x1 + nx * d, y1 + ny * d, x2 - x1, y2 - y1]);
+  }
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const [ax, ay, adx, ady] = lines[(i + n - 1) % n];
+    const [bx, by, bdx, bdy] = lines[i];
+    const den = adx * bdy - ady * bdx;
+    if (Math.abs(den) < 1e-12) { out.push([bx, by]); continue; }
+    const t = ((bx - ax) * bdy - (by - ay) * bdx) / den;
+    out.push([ax + adx * t, ay + ady * t]);
+  }
+  return out;
+}
+
+// Sutherland-Hodgman: clip any simple polygon by a convex polygon. Both CCW.
+export function clipConvex(subject, clip) {
+  let out = ccw(subject);
+  const C = ccw(clip);
+  for (let i = 0; i < C.length && out.length; i++) {
+    const [ax, ay] = C[i], [bx, by] = C[(i + 1) % C.length];
+    const side = ([x, y]) => (bx - ax) * (y - ay) - (by - ay) * (x - ax); // >= 0 inside
+    const input = out;
+    out = [];
+    for (let k = 0; k < input.length; k++) {
+      const P = input[k], Q = input[(k + 1) % input.length];
+      const sp = side(P), sq = side(Q);
+      if (sp >= 0) out.push(P);
+      if ((sp >= 0) !== (sq >= 0)) {
+        const t = sp / (sp - sq);
+        out.push([P[0] + (Q[0] - P[0]) * t, P[1] + (Q[1] - P[1]) * t]);
+      }
+    }
+  }
+  // drop near-duplicate points
+  const clean = [];
+  for (const p of out) {
+    const q = clean[clean.length - 1];
+    if (!q || Math.hypot(p[0] - q[0], p[1] - q[1]) > 1e-4) clean.push(p);
+  }
+  if (clean.length > 2 && Math.hypot(clean[0][0] - clean[clean.length - 1][0], clean[0][1] - clean[clean.length - 1][1]) < 1e-4) clean.pop();
+  return clean;
+}
+
+// Distance from (x, y) to the nearest edge of a polygon
+export function edgeDistance(x, y, pts) {
+  let best = Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    const [ax, ay] = pts[i], [bx, by] = pts[(i + 1) % pts.length];
+    const dx = bx - ax, dy = by - ay;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+    best = Math.min(best, Math.hypot(ax + t * dx - x, ay + t * dy - y));
+  }
+  return best;
+}

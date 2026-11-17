@@ -1,6 +1,7 @@
 // Grid layout, shape masks, per-piece parameters and the no-touch check.
 import { createFields } from './fields.js';
-import { bladeOutline, baseOutline, baseThickness, pointInPolygon, snapBaseSettings, ccw, DEFAULT_CUSTOM } from './shapes.js';
+import { bladeOutline, baseOutline, baseThickness, pointInPolygon, snapBaseSettings, ccw, DEFAULT_CUSTOM,
+  insetConvex, clipConvex, polygonArea, polygonCentroid, edgeDistance } from './shapes.js';
 
 export const DEFAULTS = {
   shape: 'rect',        // rect | oval | hexagon | arch
@@ -9,6 +10,7 @@ export const DEFAULTS = {
   grid: 'hex',          // hex | square
   cell: 50,             // piece size across flats, mm
   gap: 1.5,             // gap between neighbouring pieces, mm
+  edgeCut: 0,           // mm: trim the outer pieces along the outline moved this far inward (0 = off)
   // base plate
   baseShape: 'cell',    // cell | circle | polygon | blade | none
   base: 2,              // base plate thickness, mm
@@ -125,15 +127,45 @@ export function shapeOutline(s, steps = 96) {
   return pts;
 }
 
+// Edge cut: the panel outline moved inward until it just touches the outermost
+// pieces (startInset, mm), then s.edgeCut mm further. Outer pieces are trimmed
+// along it. null when the cut is off (0).
+export function cutOutline(s, startInset = 0) {
+  if (!(s.edgeCut > 0)) return null;
+  const limit = Math.min(s.width, s.height) / 2 - 5;
+  return insetConvex(ccw(shapeOutline(s)), Math.min(startInset + s.edgeCut, limit));
+}
+
+// A piece's base plate outline (panel frame, relative to its centre), trimmed
+// by the edge cut. null when the piece has no base plate.
+export function pieceBase(s, p) {
+  if (p.baseClip !== undefined) return p.baseClip;
+  return baseOutline(s, p.theta, p.R);
+}
+
+const cellOutline = (s, R) => {
+  const n = s.grid === 'hex' ? 6 : 4, off = s.grid === 'hex' ? Math.PI / 6 : Math.PI / 4;
+  const pts = [];
+  for (let k = 0; k < n; k++) { const a = off + (k * 2 * Math.PI) / n; pts.push([R * Math.cos(a), R * Math.sin(a)]); }
+  return pts;
+};
+
+const toLean = (pts, theta) => {
+  const c = Math.cos(-theta), sn = Math.sin(-theta);
+  return pts.map(([x, y]) => [x * c - y * sn, x * sn + y * c]);
+};
+
 // Blade footprint in mm, lean frame (+x = lean), CCW.
 export function bladeFootprint(s, p) {
   if (p.foot) return p.foot;
   if (s.bladeShape === 'base') {
-    // follow this piece's base outline, turned into the lean frame
-    const c = Math.cos(-p.theta), sn = Math.sin(-p.theta), k = s.bladeSize;
-    return ccw(baseOutline(snapBaseSettings(s), p.theta, p.R).map(([x, y]) => [(x * c - y * sn) * k, (x * sn + y * c) * k]));
+    // follow this piece's base outline (trimmed on cut edge pieces), turned into the lean frame
+    const k = s.bladeSize;
+    const src = p.snapClip || baseOutline(snapBaseSettings(s), p.theta, p.R);
+    return ccw(toLean(src, p.theta).map(([x, y]) => [x * k, y * k]));
   }
-  return bladeOutline(s).map(([x, y]) => [x * p.rho, y * p.rho]);
+  const foot = bladeOutline(s).map(([x, y]) => [x * p.rho, y * p.rho]);
+  return p.cut ? clipConvex(foot, toLean(p.cut, p.theta)) : foot;
 }
 
 // Highest point of piece q's blade above panel point (X, Y), or -Infinity.
@@ -164,10 +196,18 @@ export function maxFrontShift(s, h) {
   return best;
 }
 
+// The loft centre is the cell centre, or on a trimmed edge piece the middle of
+// what is left (p.lc, lean frame), so its blade rises over the piece itself.
 export function loftPoint(s, p, t, bx, by) {
   const sc = 1 - t * (1 - s.tipCut);
   const a = p.twist * t, c = Math.cos(a), sn = Math.sin(a);
-  return [t * p.L + sc * (bx * c - by * sn), sc * (bx * sn + by * c)];
+  const [cx, cy] = p.lc || [0, 0];
+  const dx = bx - cx, dy = by - cy;
+  return [cx + t * p.L + sc * (dx * c - dy * sn), cy + sc * (dx * sn + dy * c)];
+}
+export function apexPoint(p) {
+  const [cx, cy] = p.lc || [0, 0];
+  return [cx + p.L, cy];
 }
 
 export function bladeTopZ(s, q, X, Y) {
@@ -181,12 +221,44 @@ export function bladeTopZ(s, q, X, Y) {
   for (let k = STEPS; k >= 0; k--) {
     const t = k / STEPS;
     const sc = 1 - t * (1 - s.tipCut);
-    if (sc < 1e-3) { if (Math.hypot(lx - t * q.L, ly) < 0.5) return zb + profile(s, t) * q.h; continue; }
-    const px = (lx - t * q.L) / sc, py = ly / sc;
+    const [qcx, qcy] = q.lc || [0, 0];
+    if (sc < 1e-3) { if (Math.hypot(lx - qcx - t * q.L, ly - qcy) < 0.5) return zb + profile(s, t) * q.h; continue; }
+    const px = (lx - qcx - t * q.L) / sc, py = (ly - qcy) / sc;
     const a = -q.twist * t, c2 = Math.cos(a), s2 = Math.sin(a);
-    if (pointInPolygon(px * c2 - py * s2, px * s2 + py * c2, foot)) return zb + profile(s, t) * q.h;
+    if (pointInPolygon(qcx + px * c2 - py * s2, qcy + px * s2 + py * c2, foot)) return zb + profile(s, t) * q.h;
   }
   return -Infinity;
+}
+
+// Edge cut: check the (twisted, curved) loft level by level against the cut line
+// and shorten the lean or twist less until the whole blade stays inside.
+function fitInsideCut(s, p) {
+  const rel = p.rel;
+  const ct = Math.cos(p.theta), st = Math.sin(p.theta);
+  const inPanel = ([lx, ly]) => pointInPolygon(lx * ct - ly * st, lx * st + ly * ct, rel);
+  const LEVELS = 28;
+  const inside = () => {
+    for (let k = 1; k <= LEVELS; k++) {
+      for (const [fx, fy] of p.foot) if (!inPanel(loftPoint(s, p, k / LEVELS, fx, fy))) return false;
+    }
+    return inPanel(apexPoint(p));
+  };
+  let guard = 0, changed = false;
+  while (!inside() && guard++ < 40) {
+    changed = true;
+    const tw = p.twist; p.twist = 0; const leanOk = inside(); p.twist = tw;
+    if (tw && (leanOk || p.L <= 0.3)) {
+      p.twist *= 0.8;
+      if (Math.abs(p.twist) < 0.01) p.twist = 0;
+      p.untwisted = true;
+    } else {
+      p.L *= 0.85;
+      if (p.L < 0.3) p.L = 0;
+      p.shortened = true;
+    }
+  }
+  if (!inside()) { p.L = 0; p.twist = 0; changed = true; }
+  return changed;
 }
 
 export function buildLayout(s, image) {
@@ -201,8 +273,24 @@ export function buildLayout(s, image) {
   const nx = Math.ceil(s.width / px) + 2;
   const ny = Math.ceil(s.height / py) + 2;
   const cTop = s.tipCut;
+  // how far the outline can move in before it touches a piece
+  let startInset = 0;
+  if (s.edgeCut > 0) {
+    const outline = ccw(shapeOutline(s));
+    const cell = cellOutline(s, R);
+    startInset = Infinity;
+    for (let j = -ny; j <= ny; j++) for (let i = -nx; i <= nx; i++) {
+      const x = i * px + (hex && (j & 1) ? px / 2 : 0), y = j * py;
+      if (!insideShape(s, x, y, R)) continue;
+      for (const [cx, cy] of cell) startInset = Math.min(startInset, edgeDistance(x + cx, y + cy, outline));
+    }
+    if (!Number.isFinite(startInset)) startInset = 0;
+  }
+  const cut = cutOutline(s, startInset);
+  const cellArea = polygonArea(cellOutline(s, R));
 
   const pieces = [];
+  let trimmed = 0, dropped = 0;
   const byKey = new Map();
   for (let j = -ny; j <= ny; j++) {
     for (let i = -nx; i <= nx; i++) {
@@ -217,7 +305,25 @@ export function buildLayout(s, image) {
       const h = s.minHeight + (s.maxHeight - s.minHeight) * f;
       const rho = (d / 2) * s.bladeSize;
       const p = { i, j, x, y, f, h, theta, twist, color, rho, R };
+      const rel = cut ? cut.map(([cx, cy]) => [cx - x, cy - y]) : null; // cut line, piece-relative
+      if (cut) {
+        // trim pieces that reach past the cut line; drop slivers
+        const cell = cellOutline(s, R);
+        if (!cell.every(([qx, qy]) => pointInPolygon(qx, qy, rel))) {
+          const cellClip = clipConvex(cell, rel);
+          if (cellClip.length < 3 || polygonArea(cellClip) < 0.25 * cellArea) { dropped++; continue; }
+          p.cut = rel;
+          p.anchor = polygonCentroid(cellClip); // where the socket and number go
+          const fullBase = baseOutline(s, theta, R);
+          p.baseClip = fullBase ? clipConvex(fullBase, rel) : null;
+          if (p.baseClip && p.baseClip.length < 3) { dropped++; continue; }
+          p.snapClip = clipConvex(baseOutline(snapBaseSettings(s), theta, R), rel);
+          trimmed++;
+        }
+      }
       p.foot = bladeFootprint(s, p);
+      if (p.foot.length < 3 || polygonArea(p.foot) < 1) { dropped++; continue; }
+      if (p.anchor) p.lc = toLean([p.anchor], theta)[0];
       p.rmax = Math.max(...p.foot.map(([fx, fy]) => Math.hypot(fx, fy)));
       const mFront = Math.max(...p.foot.map(([fx]) => fx)); // front-most footprint point, mm
       // printability: the front of the blade may overhang by at most 45 degrees
@@ -232,12 +338,14 @@ export function buildLayout(s, image) {
       // (a printer bridges that), so hollow sides that rise slowly at first
       // still allow a fair lean. maxFrontShift checks every level of the edge.
       p.L = Math.max(0, Math.min(p.Lwant, mFront * (1 - cTop) + maxFrontShift(s, h)));
+      // with an edge cut, no part of a blade may reach over the cut line
+      if (rel) { p.rel = rel; fitInsideCut(s, p); }
       p.shortened = p.L < p.Lwant - 1e-6;
       pieces.push(p);
       byKey.set(i + ',' + j, p);
     }
   }
-  const setExt = (p) => { p.extR = Math.max(p.rmax, p.L + cTop * p.rmax); };
+  const setExt = (p) => { const lc = p.lc ? Math.hypot(p.lc[0], p.lc[1]) : 0; p.extR = Math.max(p.rmax, lc + p.L + cTop * p.rmax); };
   pieces.forEach(setExt);
 
   // Neighbours (within ~1.6 pitch)
@@ -303,12 +411,18 @@ export function buildLayout(s, image) {
   pieces.sort((a, b) => (b.j - a.j) || (a.i - b.i));
   pieces.forEach((p, k) => { p.n = k + 1; delete p.nb; });
 
+  // the no-touch pass may have changed lean or twist: re-check the cut line
+  for (const p of pieces) if (p.rel && fitInsideCut(s, p)) setExt(p);
+
   // a strong twist on a short blade makes its sides overhang more than ~45 degrees
   // (the outline shrinks towards the tip, so a corner travels about rmax * twist * (1 + tipCut) / 2 sideways)
   for (const p of pieces) p.steepTwist = (Math.abs(p.twist) * p.rmax * (1 + s.tipCut)) / 2 > 1.2 * p.h;
   return {
     pieces,
     R,
+    cut,
+    trimmed,
+    dropped,
     shortened: pieces.filter((p) => p.shortened).length,
     untwisted: pieces.filter((p) => p.untwisted).length,
     steepTwist: pieces.filter((p) => p.steepTwist).length,

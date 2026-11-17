@@ -1,8 +1,8 @@
 // Solid modelling with manifold-3d (WASM): one clean solid per piece with the
 // number recessed into its back and the click socket cut in.
 import { pieceParts } from './geometry.js';
-import { baseOutline, baseThickness } from './shapes.js';
-import { bladeTopZ } from './layout.js';
+import { baseThickness, pointInPolygon, edgeDistance } from './shapes.js';
+import { bladeTopZ, pieceBase } from './layout.js';
 
 const MANIFOLD_URL = 'https://cdn.jsdelivr.net/npm/manifold-3d@2.5.1/manifold.js';
 let loading = null;
@@ -97,30 +97,46 @@ function inradius(pts) {
 
 // Outline of the piece's back face in the panel frame
 function backOutline(s, p) {
-  const b = baseOutline(s, p.theta, p.R);
+  const b = pieceBase(s, p);
   if (b && baseThickness(s) > 0) return b;
   const c = Math.cos(p.theta), sn = Math.sin(p.theta);
   return p.foot.map(([x, y]) => [x * c - y * sn, x * sn + y * c]);
 }
 
-// Where the number goes on the back: { h, y } in the panel frame, or null if it does not fit.
+// Where the click socket sits on a piece (panel frame, relative to its centre):
+// the centre, or the middle of what is left of a piece trimmed by the edge cut.
+// socket/key are false when they do not fit; such a piece is glued instead.
+export function mountPoint(s, p) {
+  const back = backOutline(s, p);
+  const [x, y] = p.anchor || [0, 0];
+  const d = mountDims(s);
+  const socket = !!s.clickMount && pointInPolygon(x, y, back) && edgeDistance(x, y, back) >= d.GROOVE_R + 1.2;
+  const key = socket && d.hasKey && pointInPolygon(x, y + d.keyY, back) && edgeDistance(x, y + d.keyY, back) >= d.KEYHOLE_R + 0.8;
+  return { x, y, socket, key };
+}
+
+// Where the number goes on the back: { h, x, y } in the panel frame, or null if it does not fit.
 export function numberPlacement(s, p) {
   const n = String(p.n).length;
-  const Rc = inradius(backOutline(s, p)) - 1;
-  const avoid = s.clickMount ? mountDims(s).GROOVE_R + 1 : 0;
+  const mp = mountPoint(s, p);
+  const back = backOutline(s, p).map(([x, y]) => [x - mp.x, y - mp.y]);
+  const Rc = inradius(back) - 1;
+  const avoid = mp.socket ? mountDims(s).GROOVE_R + 1 : 0;
   for (let h = 8; h >= 2.5; h -= 0.25) {
     const w = textWidth(n, h);
-    if (s.clickMount) {
-      if ((w / 2) ** 2 + (avoid + h) ** 2 <= Rc * Rc) return { h, y: -(avoid + h / 2) };
-    } else if ((w / 2) ** 2 + (h / 2) ** 2 <= Rc * Rc) return { h, y: 0 };
+    if (mp.socket) {
+      if ((w / 2) ** 2 + (avoid + h) ** 2 <= Rc * Rc) return { h, x: mp.x, y: mp.y - (avoid + h / 2) };
+    } else if ((w / 2) ** 2 + (h / 2) ** 2 <= Rc * Rc) return { h, x: mp.x, y: mp.y };
   }
   return null;
 }
 
-// Is the piece solid enough above its centre for the click socket?
+// Is the piece solid enough above its socket for the click socket?
 export function socketTooShallow(s, p) {
+  const mp = mountPoint(s, p);
+  if (!mp.socket) return false;
   const zb = baseThickness(s);
-  const top = Math.max(bladeTopZ(s, p, p.x, p.y), zb);
+  const top = Math.max(bladeTopZ(s, p, p.x + mp.x, p.y + mp.y), zb);
   return top - mountDims(s).SOCK_D < 0.8;
 }
 
@@ -130,31 +146,31 @@ export function pieceSolid(W, s, p) {
   try {
     const parts = pieceParts(s, p).map((m) => k(toManifold(W, m)));
     let man = parts.length > 1 ? k(W.Manifold.union(parts)) : parts[0];
+    // features are built in the panel frame, then turned into the lean frame
+    const toLean = (m) => k(m.rotate([0, 0, (-p.theta * 180) / Math.PI]));
     const cuts = [];
-    if (s.clickMount) {
+    const mp = mountPoint(s, p);
+    if (mp.socket) {
       const d = mountDims(s);
+      const at = (m, dz = 0, dy = 0) => k(m.translate([mp.x, mp.y + dy, dz]));
       // thin piece: add a small solid boss so the socket cannot break through the front
       if (socketTooShallow(s, p)) {
-        man = k(man.add(k(W.Manifold.cylinder(d.SOCK_D + 0.9, d.GROOVE_R + 1.2, d.GROOVE_R + 0.6, 40))));
+        man = k(man.add(toLean(at(k(W.Manifold.cylinder(d.SOCK_D + 0.9, d.GROOVE_R + 1.2, d.GROOVE_R + 0.6, 40))))));
       }
-      cuts.push(k(W.Manifold.cylinder(d.SOCK_D + 0.05, d.SOCK_R, d.SOCK_R, 40).translate([0, 0, -0.05])));
-      cuts.push(k(W.Manifold.cylinder(d.G1 - d.G0, d.GROOVE_R, d.GROOVE_R, 40).translate([0, 0, d.G0])));
+      cuts.push(at(k(W.Manifold.cylinder(d.SOCK_D + 0.05, d.SOCK_R, d.SOCK_R, 40)), -0.05));
+      cuts.push(at(k(W.Manifold.cylinder(d.G1 - d.G0, d.GROOVE_R, d.GROOVE_R, 40)), d.G0));
       // chamfer the socket mouth so the pin finds its way in
-      cuts.push(k(W.Manifold.cylinder(0.6, d.SOCK_R + 0.6, d.SOCK_R, 40).translate([0, 0, -0.001])));
-      if (d.hasKey) cuts.push(k(W.Manifold.cylinder(d.KEYHOLE_D + 0.05, d.KEYHOLE_R, d.KEYHOLE_R, 24).translate([0, d.keyY, -0.05])));
+      cuts.push(at(k(W.Manifold.cylinder(0.6, d.SOCK_R + 0.6, d.SOCK_R, 40)), -0.001));
+      if (mp.key) cuts.push(at(k(W.Manifold.cylinder(d.KEYHOLE_D + 0.05, d.KEYHOLE_R, d.KEYHOLE_R, 24)), -0.05, d.keyY));
     }
     if (s.backNumbers) {
       const pl = numberPlacement(s, p);
       if (pl) {
         const cs = k(textSection(W, String(p.n), pl.h, true));
-        cuts.push(k(cs.extrude(s.numberDepth + 0.05).translate([0, pl.y, -0.05])));
+        cuts.push(k(cs.extrude(s.numberDepth + 0.05).translate([pl.x, pl.y, -0.05])));
       }
     }
-    if (cuts.length) {
-      const all = k(W.Manifold.union(cuts));
-      const rotated = k(all.rotate([0, 0, (-p.theta * 180) / Math.PI]));
-      man = k(man.subtract(rotated));
-    }
+    if (cuts.length) man = k(man.subtract(toLean(k(W.Manifold.union(cuts)))));
     return fromManifold(man);
   } finally {
     k.free();
