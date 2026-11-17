@@ -756,7 +756,7 @@ function regenerate() {
     <div><b>${fmtGrams(est.grams)}</b> ${(MATERIALS[S.material] || MATERIALS.pla).name} · ${est.metres.toFixed(0)} m</div>
     <div class="swatches">${counts.map((n, c) => `<span title="${n} pieces, ${fmtGrams(est.perColor[c] || 0)}"><i style="background:${S.palette[c]}"></i>${n} · ${fmtGrams(est.perColor[c] || 0)}</span>`).join('')}${est.tileGrams ? `<span title="wall tiles"><i style="background:${S.tileColor}"></i>tiles · ${fmtGrams(est.tileGrams)}</span>` : ''}</div>
     ${tiles ? `<div><b>${tiles.plan.tiles.length}</b> wall tiles · ${tiles.plan.tiles.reduce((a, t) => a + t.screws.length, 0)} screws · ${tiles.plan.connectors.length} connectors</div>` : ''}
-    ${layout.freeBlades ? `<div class="warn">${layout.freeBlades} edge blades reach past their trimmed base: print those with supports</div>` : ''}
+    ${layout.freeBlades ? `<div class="warn">${layout.freeBlades} edge blades overhang their trimmed base by more than 45°: print those with supports</div>` : ''}
     ${layout.trimmed || layout.dropped ? `<div>${layout.trimmed} edge pieces trimmed${layout.dropped ? `, ${layout.dropped} slivers left out` : ''}</div>` : ''}
     ${layout.shortened ? `<div class="warn">${layout.shortened} blades shortened so nothing touches</div>` : ''}
     ${layout.untwisted ? `<div class="warn">${layout.untwisted} twists reduced so nothing touches</div>` : ''}

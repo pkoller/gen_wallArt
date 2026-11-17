@@ -91,11 +91,7 @@ export function estimate(s, layout, sections, holes = null) {
   for (const p of layout.pieces) {
     const parts = pieceParts(s, p);
     let vol = 0, surf = [];
-    if (parts.length === 2 && p.freeBlade) {
-      // trimmed base plate + full blade sitting on top of it: no overlap
-      vol = meshVolume(parts[0]) + meshVolume(parts[1]);
-      surf = [...triSurfaces(parts[0]), ...triSurfaces(parts[1])];
-    } else if (parts.length === 2) {
+    if (parts.length === 2) {
       // separate base plate + blade: the blade's lowest zb mm sit inside the plate
       const [base, blade] = parts;
       const footArea = polyArea(p.foot);
