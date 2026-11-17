@@ -2,14 +2,16 @@
 // capsules and spheres. Feet on y = 0, facing +z, height H in mm.
 import * as THREE from 'three';
 
-export function humanFigure(H, color = '#9a9a9a') {
-  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.85 });
+export function humanFigure(H, color = '#8f8f8f', opacity = 0.45) {
+  // semi-transparent "ghost": it gives scale without hiding the art or the wall
+  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.85, transparent: opacity < 1, opacity, depthWrite: true });
   const meshes = [];
   const add = (geo, pos, scale) => {
     const m = new THREE.Mesh(geo, mat);
     m.position.set(...pos);
     if (scale) m.scale.set(...scale);
-    m.castShadow = true; m.receiveShadow = true;
+    m.castShadow = false; m.receiveShadow = false;
+    m.renderOrder = 1; // draw after the opaque scene
     meshes.push(m);
     return m;
   };

@@ -552,13 +552,17 @@ function rebuildScene() {
   // what the camera and the sun must cover
   const half = S.board ? sceneExt / 2 : Math.max(S.width, S.height) / 2;
   sceneBox = { x0: -half, x1: half, y0: -half, y1: half };
+  artHalf = half;
+  humanBox = null;
   if (S.human) addHuman(half, T);
   else floor.visible = false;
   finishScene();
 }
 
 let sceneExt = 600;
-let sceneBox = { x0: -300, x1: 300, y0: -300, y1: 300 };
+let sceneBox = { x0: -300, x1: 300, y0: -300, y1: 300 }; // art + person + floor (sun, shadows)
+let artHalf = 300;      // half size of the art (incl. board); the camera orbits its centre
+let humanBox = null;    // { x1, y1 } right edge and head of the person, or null
 
 // Scale figure standing on the floor to the right of the art.
 function addHuman(half, T) {
@@ -577,6 +581,7 @@ function addHuman(half, T) {
     x0: Math.min(sceneBox.x0, x - 0.2 * H), x1: Math.max(sceneBox.x1, x + 0.2 * H),
     y0: Math.min(sceneBox.y0, floorY), y1: Math.max(sceneBox.y1, floorY + H),
   };
+  humanBox = { x1: x + 0.2 * H, y1: floorY + H };
 }
 
 function addBoard() {
@@ -624,20 +629,19 @@ function finishScene() {
 }
 
 let lastFrame = '';
+// The camera always looks at (and orbits) the centre of the art. With the person
+// on, it pulls back just far enough to show them beside the art (head and body,
+// the feet may be out of frame).
 function frameCamera(force) {
-  const b = sceneBox;
-  const key = [b.x0, b.x1, b.y0, b.y1].map((v) => Math.round(v)).join(',');
+  const hw = Math.max(artHalf, humanBox ? humanBox.x1 : 0);   // half width around the art centre
+  const hh = Math.max(artHalf, humanBox ? humanBox.y1 : 0);   // half height (art, or the person's head)
+  const key = [hw, hh].map((v) => Math.round(v)).join(',');
   if (!force && key === lastFrame) return;
   lastFrame = key;
-  const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
   const tan = Math.tan((camera.fov * Math.PI) / 360);
-  const dH = (b.y1 - b.y0) / (2 * tan);
-  const dW = (b.x1 - b.x0) / (2 * tan * Math.max(0.3, camera.aspect));
-  // extra room: things in front of the wall look bigger, and the stats bar covers the bottom
-  const d = Math.max(dH, dW) * 1.38;
-  const ty = cy - (b.y1 - b.y0) * 0.11;
-  camera.position.set(cx, ty - d * 0.08, d);
-  controls.target.set(cx, ty, 0);
+  const d = Math.max(hh / tan, hw / (tan * Math.max(0.3, camera.aspect))) * 1.15;
+  camera.position.set(0, -d * 0.08, d);
+  controls.target.set(0, 0, 0);
   controls.update();
 }
 
