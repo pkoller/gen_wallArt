@@ -156,6 +156,7 @@ function storeUserPresets(p) {
   try { localStorage.setItem(USER_PRESETS_KEY, JSON.stringify(p)); return true; } catch { return false; }
 }
 function applyPreset(values) {
+  requestFit();
   S = { ...structuredClone(DEFAULTS), ...structuredClone(values) };
   syncControls(); schedule();
 }
@@ -269,7 +270,7 @@ function buildControls() {
       } else if (c.t === 'check') {
         input = document.createElement('input');
         input.type = 'checkbox';
-        input.onchange = () => { S[c.k] = input.checked; refreshVisibility(); schedule(); };
+        input.onchange = () => { S[c.k] = input.checked; if (c.k === 'human' || c.k === 'board') requestFit(); refreshVisibility(); schedule(); };
       } else if (c.t === 'palette') {
         input = document.createElement('div');
         input.className = 'palette';
@@ -636,22 +637,37 @@ function finishScene() {
   cam.updateProjectionMatrix();
 }
 
-let lastFrame = '';
-// The camera always looks at (and orbits) the centre of the art. With the person
-// on, it pulls back just far enough to show them beside the art (head and body,
-// the feet may be out of frame).
-function frameCamera(force) {
+// Camera framing. The camera orbits the centre of the art. It is only placed on
+// purpose: on load, preset, project load, person/board toggle and "Fit view".
+// Edits never reset it; if the art grows past what the last fit showed and you
+// have not moved the camera since, it pulls back (keeping its angle).
+let lastFitDistance = 0;
+let cameraMovedByUser = false;
+let fitNext = true;
+controls.addEventListener('start', () => { cameraMovedByUser = true; });
+
+function fitDistance() {
   const hw = Math.max(artHalf, humanBox ? humanBox.x1 : 0);   // half width around the art centre
   const hh = Math.max(artHalf, humanBox ? humanBox.y1 : 0);   // half height (art, or the person's head)
-  const key = [hw, hh].map((v) => Math.round(v)).join(',');
-  if (!force && key === lastFrame) return;
-  lastFrame = key;
   const tan = Math.tan((camera.fov * Math.PI) / 360);
-  const d = Math.max(hh / tan, hw / (tan * Math.max(0.3, camera.aspect))) * 1.15;
-  camera.position.set(0, -d * 0.08, d);
-  controls.target.set(0, 0, 0);
+  return Math.max(hh / tan, hw / (tan * Math.max(0.3, camera.aspect))) * 1.15;
+}
+
+function frameCamera(force) {
+  const d = fitDistance();
+  if (force) {
+    camera.position.set(0, -d * 0.08, d);
+    controls.target.set(0, 0, 0);
+  } else {
+    if (cameraMovedByUser || d <= lastFitDistance * 1.1) return;
+    const dir = camera.position.clone().sub(controls.target).normalize();
+    camera.position.copy(controls.target).addScaledVector(dir, d);
+  }
+  lastFitDistance = d;
+  cameraMovedByUser = false;
   controls.update();
 }
+function requestFit() { fitNext = true; }
 
 function resize() {
   const r = view.getBoundingClientRect();
@@ -688,7 +704,8 @@ function regenerate() {
     tiles = { plan, sections, polygons };
   }
   rebuildScene();
-  frameCamera(false);
+  frameCamera(fitNext);
+  fitNext = false;
   const ms = performance.now() - t0;
   let plates = [];
   try { plates = packPlates(S, layout); } catch (e) { /* too big */ }
@@ -746,6 +763,7 @@ document.getElementById('loadProject').onchange = async (e) => {
   const data = JSON.parse(await f.text());
   const { image, ...rest } = data;
   S = { ...structuredClone(DEFAULTS), ...rest };
+  requestFit();
   if (image) setImage(image); else { imageEl = null; imageDataURL = null; }
   syncControls(); schedule();
   e.target.value = '';
@@ -753,8 +771,9 @@ document.getElementById('loadProject').onchange = async (e) => {
 const boardBtn = document.getElementById('toggleBoard');
 const humanBtn = document.getElementById('toggleHuman');
 function syncBoardBtn() { boardBtn.classList.toggle('active', !!S.board); humanBtn.classList.toggle('active', !!S.human); }
-humanBtn.onclick = () => { S.human = !S.human; syncControls(); syncBoardBtn(); schedule(); };
-boardBtn.onclick = () => { S.board = !S.board; syncControls(); syncBoardBtn(); schedule(); };
+humanBtn.onclick = () => { S.human = !S.human; requestFit(); syncControls(); syncBoardBtn(); schedule(); };
+boardBtn.onclick = () => { S.board = !S.board; requestFit(); syncControls(); syncBoardBtn(); schedule(); };
+document.getElementById('fitView').onclick = () => { frameCamera(true); };
 document.getElementById('screenshot').onclick = () => renderer.domElement.toBlob((b) => download(b, 'wallart.png'));
 
 // autosave settings for this browser (image excluded)
