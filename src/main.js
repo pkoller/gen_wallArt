@@ -161,6 +161,14 @@ function loadUserPresets() {
 function storeUserPresets(p) {
   try { localStorage.setItem(USER_PRESETS_KEY, JSON.stringify(p)); return true; } catch { return false; }
 }
+// The scale figure turns half venom while the design is exactly the Venom
+// preset; any parameter change (other than the Human / Wood board views) ends it.
+function isVenom() {
+  const want = { ...DEFAULTS, ...PRESETS.Venom };
+  return Object.keys(want).every((k) => k === 'human' || k === 'board' || k === 'image' ||
+    JSON.stringify(S[k]) === JSON.stringify(want[k])) && !imageEl;
+}
+
 function applyPreset(values) {
   requestFit();
   S = { ...structuredClone(DEFAULTS), ...structuredClone(values) };
@@ -532,7 +540,7 @@ const group = new THREE.Group();
 scene.add(group);
 
 function disposeGroup() {
-  for (const ch of [...group.children]) { ch.geometry.dispose(); ch.material.dispose(); group.remove(ch); }
+  for (const ch of [...group.children]) { ch.geometry.dispose(); [ch.material].flat().forEach((m) => m.dispose()); group.remove(ch); }
 }
 
 function rebuildScene() {
@@ -618,7 +626,7 @@ function addHuman(half, T) {
   const floorY = Math.min(-S.hangHeight * 10, -half - 100);
   const x = half + 250 + 0.16 * H;                   // a step to the right of the art
   const z = 300;                                     // standing a little in front of the wall
-  for (const m of humanFigure(H)) {
+  for (const m of humanFigure(H, undefined, undefined, isVenom() ? 'venom' : null)) {
     m.position.x += x; m.position.y += floorY; m.position.z += z;
     group.add(m);
   }
