@@ -32,7 +32,11 @@ export const DEFAULTS = {
   bladeRotate: 0,
   bladeSize: 1,         // footprint size; 1 = touches the cell edge (or the base edge when snapped)
   bladeWidth: 0.55,     // squash across the lean direction
-  tipCut: 0,            // 0 = sharp tip, 0.9 = flat top almost as big as the footprint
+  tipCut: 0,
+  concavity: 0,         // side profile: 0 straight, >0 hollow, <0 bulging
+  twistAngle: 0,        // degrees the blade turns from bottom to top
+  twistPattern: 'uniform',
+  twistFreq: 1.5,            // 0 = sharp tip, 0.9 = flat top almost as big as the footprint
   customShape: DEFAULT_CUSTOM,
   dirPattern: 'swirl',
   dirAngle: 0,
@@ -134,6 +138,38 @@ export function bladeFootprint(s, p) {
 
 // Highest point of piece q's blade above panel point (X, Y), or -Infinity.
 // The blade is a loft: at level t in [0,1] its outline is t*(L,0) + (1 - t*(1-c)) * footprint.
+// Point (bx, by) of the footprint at loft level t, in the piece's lean frame.
+// The outline moves t of the way to the tip, shrinks towards the tip cut and
+// turns by t * twist around its own centre.
+// Side profile: height fraction at loft level t. 0 = straight sides,
+// positive = hollow (stays low, then rises steeply), negative = bulging.
+export function profileExponent(s) {
+  const c = s.concavity || 0;
+  return c >= 0 ? 1 + c : 1 / (1 - c);
+}
+export function profile(s, t) {
+  const e = profileExponent(s);
+  return e === 1 ? t : Math.pow(t, e);
+}
+
+// How far the front edge may move outwards over the blade's height h (mm):
+// at every level t its outward shift D*t must stay below the height there + slack.
+const OVERHANG_SLACK = 1.5;
+export function maxFrontShift(s, h) {
+  let best = Infinity;
+  for (let k = 1; k <= 40; k++) {
+    const t = k / 40;
+    best = Math.min(best, (profile(s, t) * h + OVERHANG_SLACK) / t);
+  }
+  return best;
+}
+
+export function loftPoint(s, p, t, bx, by) {
+  const sc = 1 - t * (1 - s.tipCut);
+  const a = p.twist * t, c = Math.cos(a), sn = Math.sin(a);
+  return [t * p.L + sc * (bx * c - by * sn), sc * (bx * sn + by * c)];
+}
+
 export function bladeTopZ(s, q, X, Y) {
   const foot = q.foot;
   const dx = X - q.x, dy = Y - q.y;
@@ -145,8 +181,10 @@ export function bladeTopZ(s, q, X, Y) {
   for (let k = STEPS; k >= 0; k--) {
     const t = k / STEPS;
     const sc = 1 - t * (1 - s.tipCut);
-    if (sc < 1e-3) { if (Math.hypot(lx - t * q.L, ly) < 0.5) return zb + t * q.h; continue; }
-    if (pointInPolygon((lx - t * q.L) / sc, ly / sc, foot)) return zb + t * q.h;
+    if (sc < 1e-3) { if (Math.hypot(lx - t * q.L, ly) < 0.5) return zb + profile(s, t) * q.h; continue; }
+    const px = (lx - t * q.L) / sc, py = ly / sc;
+    const a = -q.twist * t, c2 = Math.cos(a), s2 = Math.sin(a);
+    if (pointInPolygon(px * c2 - py * s2, px * s2 + py * c2, foot)) return zb + profile(s, t) * q.h;
   }
   return -Infinity;
 }
@@ -174,10 +212,11 @@ export function buildLayout(s, image) {
       const u = x / half, v = y / half;
       const f = fields.height(u, v);
       const theta = fields.direction(u, v, i, j);
+      const twist = (s.twistAngle * Math.PI / 180) * fields.twist(u, v, f, i, j);
       const color = fields.colour(u, v, f, theta, i, j);
       const h = s.minHeight + (s.maxHeight - s.minHeight) * f;
       const rho = (d / 2) * s.bladeSize;
-      const p = { i, j, x, y, f, h, theta, color, rho, R };
+      const p = { i, j, x, y, f, h, theta, twist, color, rho, R };
       p.foot = bladeFootprint(s, p);
       p.rmax = Math.max(...p.foot.map(([fx, fy]) => Math.hypot(fx, fy)));
       const mFront = Math.max(...p.foot.map(([fx]) => fx)); // front-most footprint point, mm
@@ -189,7 +228,10 @@ export function buildLayout(s, image) {
         p.Lwant = 0;
         p.centre = true;
       }
-      p.L = Math.max(0, Math.min(p.Lwant, mFront * (1 - cTop) + h));
+      // The front edge may overhang at up to 45 degrees, with 1.5 mm of slack
+      // (a printer bridges that), so hollow sides that rise slowly at first
+      // still allow a fair lean. maxFrontShift checks every level of the edge.
+      p.L = Math.max(0, Math.min(p.Lwant, mFront * (1 - cTop) + maxFrontShift(s, h)));
       p.shortened = p.L < p.Lwant - 1e-6;
       pieces.push(p);
       byKey.set(i + ',' + j, p);
@@ -214,7 +256,7 @@ export function buildLayout(s, image) {
   const zb = baseThickness(s);
   const T_STEPS = 6;
   function collides(p) {
-    if (p.L <= 1e-6) return false; // no lean: the blade stays over its own footprint
+    if (p.L <= 1e-6 && !p.twist) return false; // no lean, no twist: stays over its own footprint
     const foot = p.foot;
     const step = Math.max(1, Math.floor(foot.length / 12));
     const cs = Math.cos(p.theta), sn = Math.sin(p.theta);
@@ -222,11 +264,10 @@ export function buildLayout(s, image) {
       const [bx, by] = foot[k];
       for (let ti = 1; ti <= T_STEPS; ti++) {
         const t = ti / T_STEPS;
-        const sc = 1 - t * (1 - cTop);
-        const lx = t * p.L + sc * bx, ly = sc * by;
+        const [lx, ly] = loftPoint(s, p, t, bx, by);
         if (Math.hypot(lx, ly) <= inR) continue;
         const X = p.x + lx * cs - ly * sn, Y = p.y + lx * sn + ly * cs;
-        const Z = zb + t * p.h;
+        const Z = zb + profile(s, t) * p.h;
         for (const q of p.nb) {
           let top = bladeTopZ(s, q, X, Y);
           if (zb > 0 && Math.hypot(X - q.x, Y - q.y) <= q.R + s.gap) top = Math.max(top, zb);
@@ -240,11 +281,19 @@ export function buildLayout(s, image) {
     let changed = false;
     for (const p of pieces) {
       let guard = 0;
-      while (guard++ < 12 && collides(p)) {
-        p.L *= 0.75;
-        if (p.L < 0.3) p.L = 0;
-        setExt(p);
-        p.shortened = true; changed = true;
+      while (guard++ < 24 && collides(p)) {
+        if (p.L > 0) {
+          p.L *= 0.75;
+          if (p.L < 0.3) p.L = 0;
+          setExt(p);
+          p.shortened = true;
+        } else {
+          // upright but its twisting corners still reach a neighbour: twist less
+          p.twist *= 0.75;
+          if (Math.abs(p.twist) < 0.01) p.twist = 0;
+          p.untwisted = true;
+        }
+        changed = true;
       }
     }
     if (!changed) break;
@@ -254,9 +303,14 @@ export function buildLayout(s, image) {
   pieces.sort((a, b) => (b.j - a.j) || (a.i - b.i));
   pieces.forEach((p, k) => { p.n = k + 1; delete p.nb; });
 
+  // a strong twist on a short blade makes its sides overhang more than ~45 degrees
+  // (the outline shrinks towards the tip, so a corner travels about rmax * twist * (1 + tipCut) / 2 sideways)
+  for (const p of pieces) p.steepTwist = (Math.abs(p.twist) * p.rmax * (1 + s.tipCut)) / 2 > 1.2 * p.h;
   return {
     pieces,
     R,
     shortened: pieces.filter((p) => p.shortened).length,
+    untwisted: pieces.filter((p) => p.untwisted).length,
+    steepTwist: pieces.filter((p) => p.steepTwist).length,
   };
 }

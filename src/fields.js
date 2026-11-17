@@ -24,6 +24,19 @@ export const DIRECTION_PATTERNS = {
   random: 'Random',
 };
 
+export const TWIST_PATTERNS = {
+  uniform: 'Same everywhere',
+  rows: 'Alternate rows',
+  columns: 'Alternate columns',
+  checker: 'Checker',
+  radial: 'From centre out',
+  height: 'By height',
+  rings: 'Rings',
+  angle: 'Around the centre',
+  noise: 'Noise',
+  random: 'Random',
+};
+
 export const COLOR_MODES = {
   height: 'By height',
   rings: 'Rings',
@@ -106,6 +119,25 @@ export function createFields(s, image) {
     }
   }
 
+  // Twist factor in [-1, 1]; multiplied by the twist angle per piece.
+  function twist(u, v, f, i, j) {
+    const x = u - cx, y = v - cy;
+    const tf = s.twistFreq;
+    switch (s.twistPattern) {
+      case 'uniform': return 1;
+      case 'rows': return j & 1 ? -1 : 1;
+      case 'columns': return i & 1 ? -1 : 1;
+      case 'checker': return (i + j) & 1 ? -1 : 1;
+      case 'radial': return Math.min(1, Math.hypot(x, y));
+      case 'height': return f * 2 - 1;
+      case 'rings': return Math.cos(Math.hypot(x, y) * tf * Math.PI * 2);
+      case 'angle': return Math.atan2(y, x) / Math.PI;
+      case 'noise': return Math.max(-1, Math.min(1, 1.4 * simplex2.fbm(u * tf + 7.7, v * tf - 2.9, 2)));
+      case 'random': return hash2(i, j, s.seed + 53) * 2 - 1;
+      default: return 1;
+    }
+  }
+
   // Returns palette index 0..n-1
   function colour(u, v, f, angle, i, j) {
     const n = Math.max(1, s.colorCount);
@@ -129,7 +161,7 @@ export function createFields(s, image) {
     }
   }
 
-  return { height, direction, colour };
+  return { height, direction, colour, twist };
 }
 
 // Image sampler: fits the picture to the panel bounding box ("cover").

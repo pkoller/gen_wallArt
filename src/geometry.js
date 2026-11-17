@@ -1,5 +1,5 @@
 // Piece meshes (indexed triangles), shared by the preview and the 3MF export.
-import { bladeFootprint } from './layout.js';
+import { bladeFootprint, loftPoint, profile } from './layout.js';
 import { baseOutline, baseThickness, triangulate, ccw, bladeIsBase } from './shapes.js';
 
 // Adds a closed extrusion of `poly` (CCW, local mm) from z0 to z1.
@@ -53,20 +53,31 @@ export function pieceParts(s, p) {
     ring = n;
   }
   for (const [a, b, c] of triangulate(foot)) tris.push([a, c, b]); // bottom
-  const ztop = zb + p.h;
-  if (ct > 0.001) {
-    const t0 = verts.length;
-    for (const [x, y] of foot) verts.push([p.L + ct * x, ct * y, ztop]);
+  // loft in rings; a twisted blade gets one ring per ~10 degrees of twist
+  const twist = p.twist || 0;
+  // (and curved sides need rings too)
+  const twistRings = twist ? Math.max(4, Math.ceil(Math.abs(twist) / (Math.PI / 18))) : 1;
+  const rings = Math.max(twistRings, (s.concavity || 0) !== 0 ? 14 : 1);
+  const sharp = ct <= 0.001;
+  const last = sharp ? rings - 1 : rings; // a sharp blade ends in an apex instead of a ring
+  let prev = ring;
+  for (let r = 1; r <= last; r++) {
+    const tl = r / rings;
+    const o = verts.length;
+    for (const [x, y] of foot) { const [lx, ly] = loftPoint(s, p, tl, x, y); verts.push([lx, ly, zb + profile(s, tl) * p.h]); }
     for (let k = 0; k < n; k++) {
       const a = k, b = (k + 1) % n;
-      tris.push([ring + a, ring + b, t0 + b]);
-      tris.push([ring + a, t0 + b, t0 + a]);
+      tris.push([prev + a, prev + b, o + b]);
+      tris.push([prev + a, o + b, o + a]);
     }
-    for (const [a, b, c] of triangulate(foot)) tris.push([t0 + a, t0 + b, t0 + c]); // flat top
-  } else {
+    prev = o;
+  }
+  if (sharp) {
     const apex = verts.length;
-    verts.push([p.L, 0, ztop]);
-    for (let k = 0; k < n; k++) tris.push([ring + k, ring + ((k + 1) % n), apex]);
+    verts.push([p.L, 0, zb + p.h]);
+    for (let k = 0; k < n; k++) tris.push([prev + k, prev + ((k + 1) % n), apex]);
+  } else {
+    for (const [a, b, c] of triangulate(foot)) tris.push([prev + a, prev + b, prev + c]); // flat top
   }
   parts.push({ verts, tris });
   return parts;

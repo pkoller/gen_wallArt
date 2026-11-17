@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { DEFAULTS, buildLayout, shapeOutline } from './layout.js';
-import { HEIGHT_PATTERNS, DIRECTION_PATTERNS, COLOR_MODES, createImageSampler } from './fields.js';
+import { HEIGHT_PATTERNS, DIRECTION_PATTERNS, COLOR_MODES, TWIST_PATTERNS, createImageSampler } from './fields.js';
 import { pieceMesh } from './geometry.js';
 import { BLADE_SHAPES, BASE_SHAPES, DEFAULT_CUSTOM, bladeOutline, rawBladeOutline } from './shapes.js';
 import { packPlates, estimate, buildKit, assemblySVG, MATERIALS } from './export.js';
@@ -31,7 +31,7 @@ const PRESETS = {
   'Target': { bladeShape: 'base', bladeSize: 1, shape: 'oval', width: 800, height: 500, heightPattern: 'rings', heightFreq: 2.5, dirPattern: 'radial', colorMode: 'rings', colorCount: 3, colorFreq: 2.5, palette: ['#c8202b', '#f2f0ea', '#222222', '#f2b31c', '#1f8a6e', '#1d3fbf'], reach: 1.2, minHeight: 5, maxHeight: 25 },
   'Ocean flow': { bladeShape: 'base', bladeSize: 1, shape: 'rect', width: 900, height: 450, cell: 50, heightPattern: 'waves', heightFreq: 1.2, heightAngle: 15, dirPattern: 'flow', dirFreq: 1.1, colorMode: 'height', colorCount: 4, palette: ['#0b2545', '#13315c', '#2f6fae', '#e8f1f2', '#1f8a6e', '#232323'], reach: 1.35, bladeWidth: 0.35, minHeight: 4, maxHeight: 30 },
   'Dunes': { bladeShape: 'base', bladeSize: 1, shape: 'arch', width: 450, height: 650, heightPattern: 'noise', heightFreq: 1.4, dirPattern: 'downhill', colorMode: 'height', colorCount: 3, palette: ['#c97b3c', '#e9c58f', '#f6efe3', '#232323', '#1f8a6e', '#1d3fbf'], reach: 1.1, bladeWidth: 0.8, minHeight: 3, maxHeight: 28 },
-  'Greenwall': { shape: 'oval', width: 800, height: 500, minHeight: 19, maxHeight: 62, heightFreq: 2.05, tipCut: 0.14, dirPattern: 'radial', reach: 1.2, colorMode: 'rings', colorCount: 2, colorFreq: 2.5, palette: ['#03494a', '#007d80', '#f05d5e', '#f9a387', '#fde8d7', '#272932'], tileThickness: 3, tileColor: '#ababab', board: true, boardThickness: 6, boardMargin: 30, wood: 'pine' },
+  'Greenwall': { shape: 'oval', width: 400, height: 250, cell: 25, minHeight: 5, maxHeight: 25, heightFreq: 2.5, tipCut: 0.04, concavity: 0.75, dirPattern: 'radial', reach: 1.2, colorMode: 'rings', colorCount: 2, colorFreq: 2.5, palette: ['#03494a', '#0f7173', '#f05d5e', '#f9a387', '#fde8d7', '#272932'], tileThickness: 3, tileColor: '#ababab', board: true, boardThickness: 6, boardMargin: 30, wood: 'pine' },
 };
 
 // ---------- state ----------
@@ -69,6 +69,12 @@ const SECTIONS = [
     { k: 'bladeWidth', t: 'range', label: 'Width', min: 0, max: 1, step: 0.01, show: () => S.bladeShape !== 'base' },
     { k: 'bladeRotate', t: 'range', label: 'Rotation (°)', min: 0, max: 360, step: 1, show: () => S.bladeShape !== 'base' },
     { k: 'tipCut', t: 'range', label: 'Tip cut', min: 0, max: 0.95, step: 0.01 },
+    { k: 'concavity', t: 'range', label: 'Concavity', min: -1, max: 3, step: 0.05 },
+  ]],
+  ['Twist', [
+    { k: 'twistAngle', t: 'range', label: 'Twist (°)', min: -360, max: 360, step: 1 },
+    { k: 'twistPattern', t: 'select', label: 'Pattern', options: opts(TWIST_PATTERNS), show: () => S.twistAngle !== 0 },
+    { k: 'twistFreq', t: 'range', label: 'Frequency', min: 0.2, max: 6, step: 0.05, show: () => S.twistAngle !== 0 && ['rings', 'noise'].includes(S.twistPattern) },
   ]],
   ['Surface', [
     { k: 'heightPattern', t: 'select', label: 'Pattern', options: opts(HEIGHT_PATTERNS) },
@@ -695,6 +701,8 @@ function regenerate() {
     <div class="swatches">${counts.map((n, c) => `<span title="${n} pieces, ${fmtGrams(est.perColor[c] || 0)}"><i style="background:${S.palette[c]}"></i>${n} · ${fmtGrams(est.perColor[c] || 0)}</span>`).join('')}${est.tileGrams ? `<span title="wall tiles"><i style="background:${S.tileColor}"></i>tiles · ${fmtGrams(est.tileGrams)}</span>` : ''}</div>
     ${tiles ? `<div><b>${tiles.plan.tiles.length}</b> wall tiles · ${tiles.plan.tiles.reduce((a, t) => a + t.screws.length, 0)} screws · ${tiles.plan.connectors.length} connectors</div>` : ''}
     ${layout.shortened ? `<div class="warn">${layout.shortened} blades shortened so nothing touches</div>` : ''}
+    ${layout.untwisted ? `<div class="warn">${layout.untwisted} twists reduced so nothing touches</div>` : ''}
+    ${layout.steepTwist ? `<div class="warn">${layout.steepTwist} pieces twist steeper than ~45°: may need supports (raise height or twist less)</div>` : ''}
     ${shallow ? `<div class="warn">${shallow} thin pieces get a small boss behind the click socket (raise min height to avoid)</div>` : ''}
     ${S.mount && !Wasm ? '<div class="warn">Solid modelling library did not load: tiles and back numbers are off</div>' : ''}
     <div class="muted">${ms.toFixed(0)} ms</div>`;
