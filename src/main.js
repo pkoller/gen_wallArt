@@ -1,0 +1,752 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { DEFAULTS, buildLayout, shapeOutline } from './layout.js';
+import { HEIGHT_PATTERNS, DIRECTION_PATTERNS, COLOR_MODES, createImageSampler } from './fields.js';
+import { pieceMesh } from './geometry.js';
+import { BLADE_SHAPES, BASE_SHAPES, DEFAULT_CUSTOM, bladeOutline, rawBladeOutline } from './shapes.js';
+import { packPlates, estimate, buildKit, assemblySVG, MATERIALS } from './export.js';
+import { loadManifold, socketTooShallow, fromManifold } from './csg.js';
+import { planTiles, tileSections } from './tiles.js';
+import { BOARD_SHAPES, WOODS, boardMesh, boardContent } from './board.js';
+import { humanFigure } from './human.js';
+
+// Curated palettes, ordered dark -> light so "By height" reads as depth.
+const PALETTES = {
+  'Bauhaus': ['#1d3fbf', '#f2f0ea', '#e2462c', '#f2b31c', '#232323', '#7f8c8d'],
+  'Ocean': ['#0b2545', '#13315c', '#2f6fae', '#8db7d6', '#e8f1f2', '#f4d35e'],
+  'Sunset': ['#2b1b3d', '#7a2e4f', '#d1495b', '#ed7f4f', '#f6c06b', '#fbe7c6'],
+  'Terracotta': ['#6b3e26', '#b5651d', '#d9a066', '#efd9b4', '#f7f1e6', '#3e5641'],
+  'Forest': ['#1b3a2f', '#2d6a4f', '#52b788', '#b7e4c7', '#f1faee', '#8c5e3c'],
+  'Nordic': ['#2e3440', '#4c566a', '#88a0b5', '#d8dee9', '#eceff4', '#bf616a'],
+  'Desert': ['#3d2c2e', '#8e5b4a', '#c8875e', '#e3b98f', '#f3e3c8', '#7b8f6a'],
+  'Monochrome': ['#111111', '#3a3a3a', '#707070', '#a8a8a8', '#dcdcdc', '#ffffff'],
+  'Pastel': ['#a7c7e7', '#c1e7c4', '#fff1a8', '#fbd1a2', '#f7b2bd', '#d9c2f0'],
+  'Neon pop': ['#1b1b1b', '#2f80ed', '#00c2a8', '#ffb400', '#ff3d7f', '#f5f5f5'],
+  'Gold & ink': ['#14213d', '#1f3a5f', '#b08d57', '#e5c07b', '#f4ecd8', '#000000'],
+  'Coral reef': ['#03494a', '#0f7173', '#f05d5e', '#f9a387', '#fde8d7', '#272932'],
+};
+
+const PRESETS = {
+  'Star burst': { bladeShape: 'base', bladeSize: 1, shape: 'hexagon', width: 520, height: 450, heightPattern: 'spiral', heightFreq: 0.6, dirPattern: 'swirl', dirTwist: 1.5, colorMode: 'direction', colorCount: 2, palette: ['#1d3fbf', '#f2f0ea', '#e2462c', '#f2b31c', '#1f8a6e', '#232323'], reach: 1.4, bladeWidth: 0.6, minHeight: 4, maxHeight: 34 },
+  'Target': { bladeShape: 'base', bladeSize: 1, shape: 'oval', width: 800, height: 500, heightPattern: 'rings', heightFreq: 2.5, dirPattern: 'radial', colorMode: 'rings', colorCount: 3, colorFreq: 2.5, palette: ['#c8202b', '#f2f0ea', '#222222', '#f2b31c', '#1f8a6e', '#1d3fbf'], reach: 1.2, minHeight: 5, maxHeight: 25 },
+  'Ocean flow': { bladeShape: 'base', bladeSize: 1, shape: 'rect', width: 900, height: 450, cell: 50, heightPattern: 'waves', heightFreq: 1.2, heightAngle: 15, dirPattern: 'flow', dirFreq: 1.1, colorMode: 'height', colorCount: 4, palette: ['#0b2545', '#13315c', '#2f6fae', '#e8f1f2', '#1f8a6e', '#232323'], reach: 1.35, bladeWidth: 0.35, minHeight: 4, maxHeight: 30 },
+  'Dunes': { bladeShape: 'base', bladeSize: 1, shape: 'arch', width: 450, height: 650, heightPattern: 'noise', heightFreq: 1.4, dirPattern: 'downhill', colorMode: 'height', colorCount: 3, palette: ['#c97b3c', '#e9c58f', '#f6efe3', '#232323', '#1f8a6e', '#1d3fbf'], reach: 1.1, bladeWidth: 0.8, minHeight: 3, maxHeight: 28 },
+};
+
+// ---------- state ----------
+let S = structuredClone(DEFAULTS);
+let imageEl = null;      // HTMLImageElement
+let imageDataURL = null;
+let layout = null;
+let tiles = null;   // { plan, sections, polygons } when wall tiles are on
+let Wasm = null;    // manifold-3d
+
+// ---------- controls ----------
+const opts = (o) => Object.entries(o);
+const SECTIONS = [
+  ['Panel', [
+    { k: 'shape', t: 'select', label: 'Shape', options: [['rect', 'Rectangle'], ['oval', 'Oval'], ['hexagon', 'Hexagon'], ['arch', 'Arch']] },
+    { k: 'width', t: 'range', label: 'Width (mm)', min: 150, max: 2000, step: 10 },
+    { k: 'height', t: 'range', label: 'Height (mm)', min: 150, max: 2000, step: 10 },
+    { k: 'grid', t: 'select', label: 'Grid', options: [['hex', 'Hexagons'], ['square', 'Squares']] },
+    { k: 'cell', t: 'select', label: 'Piece size', options: [[25, '25 mm'], [35, '35 mm'], [50, '50 mm'], [75, '75 mm'], [100, '100 mm']], num: true },
+    { k: 'gap', t: 'range', label: 'Gap (mm)', min: 0.5, max: 10, step: 0.5 },
+  ]],
+  ['Base plate', [
+    { k: 'baseShape', t: 'select', label: 'Shape', options: opts(BASE_SHAPES) },
+    { k: 'base', t: 'range', label: 'Thickness (mm)', min: 0.6, max: 8, step: 0.2, show: () => S.baseShape !== 'none' },
+    { k: 'baseSize', t: 'range', label: 'Size', min: 0.4, max: 1, step: 0.01, show: () => S.baseShape !== 'none' },
+    { k: 'baseSides', t: 'range', label: 'Sides', min: 3, max: 12, step: 1, show: () => S.baseShape === 'polygon' },
+    { k: 'baseRotate', t: 'range', label: 'Rotation (°)', min: 0, max: 360, step: 1, show: () => S.baseShape === 'polygon' },
+  ]],
+  ['Blade shape', [
+    { k: 'bladeShape', t: 'select', label: 'Footprint', options: opts(BLADE_SHAPES) },
+    { k: 'bladeSides', t: 'range', label: 'Sides / points', min: 3, max: 12, step: 1, show: () => ['polygon', 'star'].includes(S.bladeShape) },
+    { k: 'starInner', t: 'range', label: 'Star depth', min: 0.1, max: 0.95, step: 0.01, show: () => S.bladeShape === 'star' },
+    { k: 'customShape', t: 'shapeEditor', label: '' },
+    { k: 'bladeSize', t: 'range', label: 'Footprint size', min: 0.3, max: 1, step: 0.01 },
+    { k: 'bladeWidth', t: 'range', label: 'Width', min: 0, max: 1, step: 0.01, show: () => S.bladeShape !== 'base' },
+    { k: 'bladeRotate', t: 'range', label: 'Rotation (°)', min: 0, max: 360, step: 1, show: () => S.bladeShape !== 'base' },
+    { k: 'tipCut', t: 'range', label: 'Tip cut', min: 0, max: 0.95, step: 0.01 },
+  ]],
+  ['Surface', [
+    { k: 'heightPattern', t: 'select', label: 'Pattern', options: opts(HEIGHT_PATTERNS) },
+    { k: 'image', t: 'file', label: 'Image', show: () => S.heightPattern === 'image' || S.colorMode === 'image' },
+    { k: 'minHeight', t: 'range', label: 'Min height (mm)', min: 0, max: 80, step: 1 },
+    { k: 'maxHeight', t: 'range', label: 'Max height (mm)', min: 1, max: 120, step: 1 },
+    { k: 'heightFreq', t: 'range', label: 'Frequency', min: 0.1, max: 6, step: 0.05, show: () => ['rings', 'waves', 'ripple', 'noise', 'spiral'].includes(S.heightPattern) },
+    { k: 'heightPhase', t: 'range', label: 'Phase', min: 0, max: 1, step: 0.01, show: () => ['rings', 'waves', 'ripple', 'spiral'].includes(S.heightPattern) },
+    { k: 'heightAngle', t: 'range', label: 'Angle (°)', min: 0, max: 360, step: 1, show: () => ['waves', 'ramp'].includes(S.heightPattern) },
+    { k: 'centerX', t: 'range', label: 'Centre X', min: -1, max: 1, step: 0.01 },
+    { k: 'centerY', t: 'range', label: 'Centre Y', min: -1, max: 1, step: 0.01 },
+    { k: 'heightInvert', t: 'check', label: 'Invert' },
+  ]],
+  ['Lean', [
+    { k: 'dirPattern', t: 'select', label: 'Direction', options: opts(DIRECTION_PATTERNS) },
+    { k: 'dirAngle', t: 'range', label: 'Angle (°)', min: 0, max: 360, step: 1 },
+    { k: 'dirTwist', t: 'range', label: 'Twist', min: -6, max: 6, step: 0.05, show: () => S.dirPattern === 'swirl' },
+    { k: 'dirFreq', t: 'range', label: 'Flow scale', min: 0.2, max: 4, step: 0.05, show: () => S.dirPattern === 'flow' },
+    { k: 'reach', t: 'range', label: 'Lean / reach', min: 0, max: 1.6, step: 0.01 },
+  ]],
+  ['Colour', [
+    { k: 'colorMode', t: 'select', label: 'Mode', options: opts(COLOR_MODES) },
+    { k: 'colorCount', t: 'range', label: 'Colours', min: 1, max: 6, step: 1 },
+    { k: 'palettes', t: 'palettes', label: 'Presets' },
+    { k: 'palette', t: 'palette', label: 'Palette' },
+    { k: 'colorFreq', t: 'range', label: 'Frequency', min: 0.2, max: 8, step: 0.1, show: () => ['rings', 'stripes', 'noise'].includes(S.colorMode) },
+    { k: 'colorAngle', t: 'range', label: 'Angle (°)', min: 0, max: 360, step: 1, show: () => ['stripes', 'direction'].includes(S.colorMode) },
+  ]],
+  ['Randomness', [
+    { k: 'seed', t: 'seed', label: 'Seed' },
+  ]],
+  ['Back & mounting', [
+    { k: 'backNumbers', t: 'check', label: 'Number on back' },
+    { k: 'numberDepth', t: 'range', label: 'Number depth (mm)', min: 0.2, max: 1.5, step: 0.05, show: () => S.backNumbers },
+    { k: 'mount', t: 'check', label: 'Wall tiles' },
+    { k: 'tileThickness', t: 'range', label: 'Tile thickness (mm)', min: 2.5, max: 8, step: 0.1, show: () => S.mount },
+    { k: 'tileSize', t: 'range', label: 'Max tile size (mm)', min: 80, max: 400, step: 5, show: () => S.mount },
+    { k: 'tileColor', t: 'color', label: 'Tile colour', show: () => S.mount },
+    { k: 'screws', t: 'select', label: 'Screw holes / tile', options: [[0, 'None'], [1, '1'], [2, '2'], [4, '4']], num: true, show: () => S.mount },
+    { k: 'screwDiameter', t: 'select', label: 'Screw size', options: [[3, '3 mm'], [3.5, '3.5 mm'], [4, '4 mm'], [5, '5 mm']], num: true, show: () => S.mount && S.screws > 0 },
+    { k: 'clickMount', t: 'check', label: 'Click pins', show: () => S.mount },
+    { k: 'connectors', t: 'select', label: 'Tile connectors', options: [[0, 'None'], [1, '1 per seam'], [2, '2 per seam'], [3, '3 per seam']], num: true, show: () => S.mount },
+    { k: 'fitClearance', t: 'range', label: 'Fit clearance (mm)', min: 0.05, max: 0.5, step: 0.05, show: () => S.mount && S.clickMount },
+  ]],
+  ['Scale figure (preview)', [
+    { k: 'human', t: 'check', label: 'Show person' },
+    { k: 'humanHeight', t: 'range', label: 'Person height (cm)', min: 100, max: 210, step: 1, show: () => S.human },
+    { k: 'hangHeight', t: 'range', label: 'Art centre above floor (cm)', min: 50, max: 300, step: 1, show: () => S.human },
+  ]],
+  ['Wooden board (preview)', [
+    { k: 'board', t: 'check', label: 'Show board' },
+    { k: 'boardShape', t: 'select', label: 'Shape', options: opts(BOARD_SHAPES), show: () => S.board },
+    { k: 'boardSides', t: 'range', label: 'Sides', min: 3, max: 12, step: 1, show: () => S.board && S.boardShape === 'polygon' },
+    { k: 'boardThickness', t: 'range', label: 'Thickness (mm)', min: 6, max: 60, step: 1, show: () => S.board },
+    { k: 'boardMargin', t: 'range', label: 'Margin (mm)', min: 0, max: 400, step: 5, show: () => S.board },
+    { k: 'boardRotate', t: 'range', label: 'Rotation (°)', min: 0, max: 360, step: 1, show: () => S.board && S.boardShape !== 'circle' && S.boardShape !== 'panel' },
+    { k: 'wood', t: 'select', label: 'Wood', options: Object.entries(WOODS).map(([k, w]) => [k, w.name]), show: () => S.board },
+  ]],
+  ['Printing', [
+    { k: 'material', t: 'select', label: 'Material', options: Object.entries(MATERIALS).map(([k, v]) => [k, v.name]) },
+    { k: 'wallThickness', t: 'range', label: 'Wall thickness (mm)', min: 0.4, max: 3, step: 0.05 },
+    { k: 'topBottom', t: 'range', label: 'Top/bottom (mm)', min: 0.2, max: 3, step: 0.05 },
+    { k: 'infill', t: 'range', label: 'Infill (%)', min: 0, max: 100, step: 1 },
+    { k: 'plateSize', t: 'select', label: 'Build plate', options: [[256, '256 mm (X1 / P1 / A1)'], [180, '180 mm (A1 mini)'], [320, '320 mm (H2D)']], num: true },
+    { k: 'plateSpacing', t: 'range', label: 'Spacing on plate (mm)', min: 1, max: 10, step: 0.5 },
+  ]],
+];
+
+const panelEl = document.getElementById('controls');
+const rows = [];
+
+// ---------- presets: built-in (locked) + your own (saved in this browser) ----------
+const USER_PRESETS_KEY = 'wallart-presets';
+function loadUserPresets() {
+  try { return JSON.parse(localStorage.getItem(USER_PRESETS_KEY) || '{}') || {}; } catch { return {}; }
+}
+function storeUserPresets(p) {
+  try { localStorage.setItem(USER_PRESETS_KEY, JSON.stringify(p)); return true; } catch { return false; }
+}
+function applyPreset(values) {
+  S = { ...structuredClone(DEFAULTS), ...structuredClone(values) };
+  syncControls(); schedule();
+}
+
+let presetMsg = '';
+function buildPresetBox() {
+  const box = document.createElement('section');
+  box.className = 'preset-box';
+  box.innerHTML = `<h2>Presets</h2>
+    <div class="presets builtin"></div>
+    <div class="presets user"></div>
+    <form class="preset-save">
+      <input type="text" placeholder="Name for your preset" maxlength="40" />
+      <button type="submit">Save preset</button>
+    </form>
+    <div class="preset-msg"></div>`;
+  const builtin = box.querySelector('.builtin');
+  for (const name of Object.keys(PRESETS)) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = name;
+    b.title = 'Built-in preset (cannot be overwritten)';
+    b.onclick = () => applyPreset(PRESETS[name]);
+    builtin.appendChild(b);
+  }
+  const user = box.querySelector('.user');
+  const mine = loadUserPresets();
+  for (const name of Object.keys(mine).sort((a, b) => a.localeCompare(b))) {
+    const wrap = document.createElement('span');
+    wrap.className = 'user-preset';
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = name;
+    b.title = 'Your preset: click to load. Save with the same name to overwrite.';
+    b.onclick = () => { applyPreset(mine[name]); box.querySelector('input').value = name; };
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'del';
+    del.textContent = '×';
+    del.title = `Delete "${name}"`;
+    del.onclick = () => {
+      if (!confirm(`Delete your preset "${name}"?`)) return;
+      const all = loadUserPresets();
+      delete all[name];
+      storeUserPresets(all);
+      presetMsg = `Deleted "${name}".`;
+      refreshPresetBox();
+    };
+    wrap.append(b, del);
+    user.appendChild(wrap);
+  }
+  const msgEl = box.querySelector('.preset-msg');
+  msgEl.textContent = presetMsg;
+  presetMsg = '';
+  box.querySelector('form').onsubmit = (e) => {
+    e.preventDefault();
+    const name = box.querySelector('input').value.trim();
+    const isBuiltin = Object.keys(PRESETS).some((n) => n.toLowerCase() === name.toLowerCase());
+    if (!name) { msgEl.textContent = 'Give the preset a name first.'; msgEl.className = 'preset-msg warn'; return; }
+    if (isBuiltin) { msgEl.textContent = `"${name}" is a built-in preset and can't be overwritten. Pick another name.`; msgEl.className = 'preset-msg warn'; return; }
+    const all = loadUserPresets();
+    const existed = name in all;
+    all[name] = structuredClone(S);
+    if (!storeUserPresets(all)) { msgEl.textContent = 'Could not save: browser storage is unavailable.'; msgEl.className = 'preset-msg warn'; return; }
+    presetMsg = existed ? `Updated "${name}".` : `Saved "${name}".`;
+    refreshPresetBox();
+  };
+  return box;
+}
+function refreshPresetBox() {
+  const fresh = buildPresetBox();
+  const old = panelEl.querySelector('.preset-box');
+  if (old) old.replaceWith(fresh);
+}
+
+function buildControls() {
+  panelEl.innerHTML = '';
+  rows.length = 0;
+  panelEl.appendChild(buildPresetBox());
+
+  for (const [title, ctrls] of SECTIONS) {
+    const sec = document.createElement('section');
+    sec.innerHTML = `<h2>${title}</h2>`;
+    for (const c of ctrls) {
+      const row = document.createElement(['range', 'shapeEditor', 'seed', 'palette', 'palettes'].includes(c.t) ? 'div' : 'label');
+      row.className = 'row';
+      const name = document.createElement('span');
+      name.className = 'name';
+      name.textContent = c.label;
+      row.appendChild(name);
+      let input, out;
+      if (c.t === 'select') {
+        input = document.createElement('select');
+        for (const [v, l] of c.options) { const o = document.createElement('option'); o.value = v; o.textContent = l; input.appendChild(o); }
+        input.onchange = () => { S[c.k] = c.num ? Number(input.value) : input.value; refreshVisibility(); schedule(); };
+      } else if (c.t === 'range') {
+        input = document.createElement('input');
+        Object.assign(input, { type: 'range', min: c.min, max: c.max, step: c.step });
+        out = document.createElement('input');
+        Object.assign(out, { type: 'number', step: 'any', className: 'num' });
+        input.oninput = () => { S[c.k] = Number(input.value); out.value = input.value; schedule(); };
+        // typed numbers may go past the slider's range (only kept above zero where needed)
+        out.oninput = () => {
+          const v = parseFloat(out.value.replace(',', '.'));
+          if (!Number.isFinite(v)) return;
+          S[c.k] = c.step >= 1 && Number.isInteger(c.step) && ['bladeSides', 'baseSides', 'colorCount'].includes(c.k) ? Math.round(v) : v;
+          input.value = v;
+          refreshVisibility(); schedule();
+        };
+        out.onchange = () => { out.value = S[c.k]; };
+      } else if (c.t === 'check') {
+        input = document.createElement('input');
+        input.type = 'checkbox';
+        input.onchange = () => { S[c.k] = input.checked; refreshVisibility(); schedule(); };
+      } else if (c.t === 'palette') {
+        input = document.createElement('div');
+        input.className = 'palette';
+        for (let i = 0; i < 6; i++) {
+          const ci = document.createElement('input');
+          ci.type = 'color';
+          ci.oninput = () => { S.palette[i] = ci.value; schedule(); };
+          input.appendChild(ci);
+        }
+      } else if (c.t === 'seed') {
+        input = document.createElement('div');
+        input.className = 'seed';
+        const n = document.createElement('input');
+        n.type = 'number'; n.min = 0; n.max = 99999;
+        n.oninput = () => { S.seed = Number(n.value) | 0; schedule(); };
+        const b = document.createElement('button');
+        b.textContent = 'Shuffle';
+        b.type = 'button';
+        b.onclick = (e) => { e.preventDefault(); S.seed = Math.floor(Math.random() * 99999); n.value = S.seed; schedule(); };
+        input.append(n, b);
+      } else if (c.t === 'palettes') {
+        input = document.createElement('div');
+        input.className = 'palettes';
+        for (const [name, cols] of Object.entries(PALETTES)) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.title = name;
+          b.innerHTML = cols.map((h) => `<i style="background:${h}"></i>`).join('') + `<span>${name}</span>`;
+          b.onclick = () => { S.palette = [...cols]; syncControls(); schedule(); };
+          input.appendChild(b);
+        }
+        const tools = document.createElement('div');
+        tools.className = 'palette-tools';
+        tools.innerHTML = '<button type="button" data-a="rev">Reverse</button><button type="button" data-a="shuf">Shuffle</button>';
+        tools.onclick = (e) => {
+          const a = e.target.dataset.a; if (!a) return;
+          const n = S.colorCount, used = S.palette.slice(0, n);
+          if (a === 'rev') used.reverse();
+          else for (let i = n - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [used[i], used[j]] = [used[j], used[i]]; }
+          S.palette = [...used, ...S.palette.slice(n)];
+          syncControls(); schedule();
+        };
+        input.appendChild(tools);
+        row.classList.add('wide');
+      } else if (c.t === 'color') {
+        input = document.createElement('input');
+        input.type = 'color';
+        input.className = 'single-color';
+        input.oninput = () => { S[c.k] = input.value; schedule(); };
+      } else if (c.t === 'shapeEditor') {
+        input = createShapeEditor();
+        row.classList.add('wide');
+      } else if (c.t === 'file') {
+        input = document.createElement('input');
+        input.type = 'file';
+        input.accept = 'image/*';
+        input.onchange = () => { if (input.files[0]) loadImageFile(input.files[0]); };
+      }
+      row.appendChild(input);
+      if (out) row.appendChild(out);
+      sec.appendChild(row);
+      rows.push({ c, row, input, out });
+    }
+    panelEl.appendChild(sec);
+  }
+  syncControls();
+}
+
+function syncControls() {
+  for (const { c, input, out } of rows) {
+    if (c.t === 'select') input.value = String(S[c.k]);
+    else if (c.t === 'range') { input.value = S[c.k]; out.value = S[c.k]; }
+    else if (c.t === 'check') input.checked = !!S[c.k];
+    else if (c.t === 'color') input.value = S[c.k];
+    else if (c.t === 'palette') [...input.children].forEach((ci, i) => { ci.value = S.palette[i]; });
+    else if (c.t === 'seed') input.querySelector('input').value = S.seed;
+  }
+  refreshVisibility();
+}
+
+// ---------- blade shape editor ----------
+// Shows the footprint seen from above (lean points right). In custom mode the
+// points can be dragged, clicking an edge adds a point, double-clicking removes one.
+let editor = null;
+function createShapeEditor() {
+  const wrap = document.createElement('div');
+  wrap.className = 'shape-editor';
+  wrap.innerHTML = `
+    <svg viewBox="-1.25 -1.25 2.5 2.5"></svg>
+    <div class="hint"></div>
+    <textarea rows="2" spellcheck="false" title="Points as x,y pairs (−1…1), separated by spaces. +x is the lean direction."></textarea>
+    <div class="btns"><button type="button" data-a="copy">Edit this shape</button><button type="button" data-a="reset">Reset custom</button></div>`;
+  const svg = wrap.querySelector('svg');
+  const hint = wrap.querySelector('.hint');
+  const ta = wrap.querySelector('textarea');
+  let drag = -1;
+
+  const toLocal = (e) => {
+    const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+    const q = pt.matrixTransform(svg.getScreenCTM().inverse());
+    let x = q.x, y = -q.y;
+    const r = Math.hypot(x, y);
+    if (r > 1) { x /= r; y /= r; }
+    return [Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000];
+  };
+  const custom = () => S.bladeShape === 'custom';
+  const changed = () => { draw(); schedule(); };
+
+  svg.addEventListener('pointerdown', (e) => {
+    if (!custom()) return;
+    e.preventDefault();
+    const h = e.target.closest('[data-i]');
+    if (h) drag = Number(h.dataset.i);
+    else {
+      // insert on the nearest edge
+      const p = toLocal(e), pts = S.customShape;
+      let best = 0, bd = Infinity;
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i], b = pts[(i + 1) % pts.length];
+        const dx = b[0] - a[0], dy = b[1] - a[1];
+        const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+        const dd = Math.hypot(a[0] + t * dx - p[0], a[1] + t * dy - p[1]);
+        if (dd < bd) { bd = dd; best = i; }
+      }
+      S.customShape = [...pts.slice(0, best + 1), p, ...pts.slice(best + 1)];
+      drag = best + 1;
+      changed();
+    }
+    svg.setPointerCapture(e.pointerId);
+  });
+  svg.addEventListener('pointermove', (e) => {
+    if (drag < 0) return;
+    S.customShape = S.customShape.map((q, i) => (i === drag ? toLocal(e) : q));
+    changed();
+  });
+  svg.addEventListener('pointerup', () => { drag = -1; });
+  svg.addEventListener('dblclick', (e) => {
+    const h = e.target.closest('[data-i]');
+    if (!h || !custom() || S.customShape.length <= 3) return;
+    S.customShape = S.customShape.filter((_, i) => i !== Number(h.dataset.i));
+    changed();
+  });
+  ta.addEventListener('change', () => {
+    const nums = ta.value.split(/[\s;]+/).filter(Boolean).map((pair) => pair.split(',').map(Number));
+    if (nums.length >= 3 && nums.every((p) => p.length === 2 && p.every(Number.isFinite))) {
+      S.customShape = nums;
+      S.bladeShape = 'custom';
+      syncControls(); changed();
+    } else draw();
+  });
+  wrap.querySelector('.btns').addEventListener('click', (e) => {
+    const a = e.target.dataset.a;
+    if (a === 'copy') {
+      S.customShape = rawBladeOutline(S).map(([x, y]) => [Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000]);
+      S.bladeShape = 'custom';
+    } else if (a === 'reset') {
+      S.customShape = structuredClone(DEFAULT_CUSTOM);
+      S.bladeShape = 'custom';
+    } else return;
+    e.preventDefault();
+    syncControls(); changed();
+  });
+
+  function draw() {
+    const pts = custom() ? S.customShape : S.bladeShape === 'base' ? rawBladeOutline(S) : bladeOutline(S);
+    const bad = custom() && selfIntersects(pts);
+    const poly = pts.map(([x, y]) => `${x},${-y}`).join(' ');
+    const fin = custom() ? bladeOutline(S).map(([x, y]) => `${x},${-y}`).join(' ') : '';
+    svg.innerHTML = `
+      <circle r="1" class="limit"/>
+      <line x1="0" y1="0" x2="1.15" y2="0" class="axis"/><path d="M1.15,0 l-0.1,-0.05 v0.1z" class="axis-head"/>
+      ${fin && !bad ? `<polygon points="${fin}" class="final"/>` : ''}
+      <polygon points="${poly}" class="${bad ? 'shape bad' : 'shape'}"/>
+      ${custom() ? pts.map(([x, y], i) => `<circle data-i="${i}" cx="${x}" cy="${-y}" r="0.06" class="handle"/>`).join('') : ''}`;
+    hint.textContent = bad
+      ? 'The outline crosses itself; move a point so it does not.'
+      : S.bladeShape === 'base'
+        ? 'Each blade starts on the base outline of its piece. Footprint size 1 = right on the base edges.'
+        : custom()
+        ? 'Drag points, click an edge to add one, double-click a point to remove it. Arrow = lean direction.'
+        : 'Footprint seen from above. Arrow = lean direction. "Edit this shape" makes it a custom shape you can drag.';
+    if (document.activeElement !== ta) ta.value = (custom() ? S.customShape : rawBladeOutline(S)).map(([x, y]) => `${+x.toFixed(3)},${+y.toFixed(3)}`).join(' ');
+  }
+  editor = { draw };
+  return wrap;
+}
+
+function selfIntersects(pts) {
+  const n = pts.length;
+  const cr = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+    if (j === i + 1 || (i === 0 && j === n - 1)) continue;
+    const a = pts[i], b = pts[(i + 1) % n], c = pts[j], d = pts[(j + 1) % n];
+    if (cr(a, b, c) * cr(a, b, d) < 0 && cr(c, d, a) * cr(c, d, b) < 0) return true;
+  }
+  return false;
+}
+
+function refreshVisibility() {
+  for (const { c, row, input } of rows) {
+    row.hidden = c.show ? !c.show() : false;
+    if (c.t === 'palette') [...input.children].forEach((ci, i) => { ci.hidden = i >= S.colorCount; });
+  }
+}
+
+function loadImageFile(file) {
+  const fr = new FileReader();
+  fr.onload = () => setImage(fr.result);
+  fr.readAsDataURL(file);
+}
+function setImage(url) {
+  const img = new Image();
+  img.onload = () => { imageEl = img; imageDataURL = url; schedule(); };
+  img.src = url;
+}
+
+// ---------- three.js ----------
+const view = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+view.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#d9d6cf');
+const camera = new THREE.PerspectiveCamera(35, 1, 1, 20000);
+camera.position.set(0, -250, 1400);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+
+scene.add(new THREE.HemisphereLight('#ffffff', '#8a8378', 1.1));
+const sun = new THREE.DirectionalLight('#fff6ea', 2.2);
+sun.castShadow = true;
+sun.shadow.mapSize.set(4096, 4096);
+sun.shadow.bias = -0.0005;
+scene.add(sun, sun.target);
+
+const wall = new THREE.Mesh(new THREE.PlaneGeometry(20000, 20000), new THREE.MeshStandardMaterial({ color: '#e9e6df', roughness: 1 }));
+wall.position.z = -6;
+wall.receiveShadow = true;
+scene.add(wall);
+
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(20000, 6000), new THREE.MeshStandardMaterial({ color: '#cfc6b8', roughness: 0.95 }));
+floor.rotation.x = -Math.PI / 2;
+floor.position.z = 3000 - 200; // starts behind the wall, runs 5.8 m into the room
+floor.receiveShadow = true;
+floor.visible = false;
+scene.add(floor);
+
+const group = new THREE.Group();
+scene.add(group);
+
+function disposeGroup() {
+  for (const ch of [...group.children]) { ch.geometry.dispose(); ch.material.dispose(); group.remove(ch); }
+}
+
+function rebuildScene() {
+  disposeGroup();
+  // T = how far the art's back sits in front of whatever carries it
+  const T = tiles ? S.tileThickness : S.board ? 0 : 4;
+  sceneExt = Math.max(S.width, S.height);
+  if (S.board) {
+    const { mesh, ext } = boardMesh(S, boardContent(S, layout, tiles));
+    mesh.position.z = -T;
+    group.add(mesh);
+    sceneExt = Math.max(sceneExt, 2 * ext);
+    wall.position.z = -T - S.boardThickness - 12; // board hangs slightly off the wall
+  } else wall.position.z = -T - 2;
+  if (tiles) {
+    tiles.sections.forEach((cs, i) => {
+      const man = cs.extrude(T);
+      const m = fromManifold(man);
+      man.delete();
+      const arr = [];
+      for (const tr of m.tris) for (const vi of tr) { const v = m.verts[vi]; arr.push(v[0], v[1], v[2] - T); }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+      g.computeVertexNormals();
+      const col = new THREE.Color(S.tileColor).offsetHSL(0, 0, i % 2 ? -0.04 : 0);
+      const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: col, roughness: 0.9, flatShading: true }));
+      mesh.receiveShadow = true; mesh.castShadow = true;
+      group.add(mesh);
+    });
+  } else if (!S.board) addBoard();
+  addPieces();
+  // what the camera and the sun must cover
+  const half = S.board ? sceneExt / 2 : Math.max(S.width, S.height) / 2;
+  sceneBox = { x0: -half, x1: half, y0: -half, y1: half };
+  if (S.human) addHuman(half, T);
+  else floor.visible = false;
+  finishScene();
+}
+
+let sceneExt = 600;
+let sceneBox = { x0: -300, x1: 300, y0: -300, y1: 300 };
+
+// Scale figure standing on the floor to the right of the art.
+function addHuman(half, T) {
+  const H = S.humanHeight * 10;                      // cm -> mm
+  // floor below the panel centre; never above the art's bottom edge
+  const floorY = Math.min(-S.hangHeight * 10, -half - 100);
+  const x = half + 250 + 0.16 * H;                   // a step to the right of the art
+  const z = 300;                                     // standing a little in front of the wall
+  for (const m of humanFigure(H)) {
+    m.position.x += x; m.position.y += floorY; m.position.z += z;
+    group.add(m);
+  }
+  floor.visible = true;
+  floor.position.y = floorY;
+  sceneBox = {
+    x0: Math.min(sceneBox.x0, x - 0.2 * H), x1: Math.max(sceneBox.x1, x + 0.2 * H),
+    y0: Math.min(sceneBox.y0, floorY), y1: Math.max(sceneBox.y1, floorY + H),
+  };
+}
+
+function addBoard() {
+  const shape = new THREE.Shape(shapeOutline(S).map(([x, y]) => new THREE.Vector2(x * 1.0, y * 1.0)));
+  const board = new THREE.Mesh(
+    new THREE.ExtrudeGeometry(shape, { depth: 4, bevelEnabled: false }),
+    new THREE.MeshStandardMaterial({ color: '#f4f2ee', roughness: 0.9 }),
+  );
+  board.position.z = -4.01;
+  board.receiveShadow = true; board.castShadow = true;
+  group.add(board);
+}
+
+function addPieces() {
+  const n = Math.max(1, S.colorCount);
+  const buffers = Array.from({ length: n }, () => []);
+  for (const p of layout.pieces) {
+    const m = pieceMesh(S, p);
+    const out = buffers[p.color];
+    for (const [a, b, c] of m.tris) for (const vi of [a, b, c]) {
+      const v = m.verts[vi];
+      out.push(v[0] + p.x, v[1] + p.y, v[2]);
+    }
+  }
+  buffers.forEach((arr, c) => {
+    if (!arr.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+    g.computeVertexNormals();
+    const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: S.palette[c], roughness: 0.55, flatShading: true }));
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    group.add(mesh);
+  });
+}
+
+function finishScene() {
+  const b = sceneBox;
+  const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+  const ext = Math.max(b.x1 - b.x0, b.y1 - b.y0);
+  sun.target.position.set(cx, cy, 0);
+  sun.position.set(cx - ext * 0.6, cy + ext * 0.9, ext * 0.9);
+  const cam = sun.shadow.camera;
+  cam.left = -ext; cam.right = ext; cam.top = ext; cam.bottom = -ext; cam.near = 1; cam.far = ext * 4;
+  cam.updateProjectionMatrix();
+}
+
+let lastFrame = '';
+function frameCamera(force) {
+  const b = sceneBox;
+  const key = [b.x0, b.x1, b.y0, b.y1].map((v) => Math.round(v)).join(',');
+  if (!force && key === lastFrame) return;
+  lastFrame = key;
+  const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+  const tan = Math.tan((camera.fov * Math.PI) / 360);
+  const dH = (b.y1 - b.y0) / (2 * tan);
+  const dW = (b.x1 - b.x0) / (2 * tan * Math.max(0.3, camera.aspect));
+  // extra room: things in front of the wall look bigger, and the stats bar covers the bottom
+  const d = Math.max(dH, dW) * 1.38;
+  const ty = cy - (b.y1 - b.y0) * 0.11;
+  camera.position.set(cx, ty - d * 0.08, d);
+  controls.target.set(cx, ty, 0);
+  controls.update();
+}
+
+function resize() {
+  const r = view.getBoundingClientRect();
+  renderer.setSize(r.width, r.height, false);
+  camera.aspect = r.width / Math.max(1, r.height);
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(view);
+
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+
+// ---------- regenerate ----------
+let pending = false;
+function schedule() {
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => { pending = false; regenerate(); });
+}
+
+const statsEl = document.getElementById('stats');
+const fmtGrams = (g) => (g >= 1000 ? (g / 1000).toFixed(2) + ' kg' : g.toFixed(0) + ' g');
+function regenerate() {
+  if (S.maxHeight < S.minHeight) S.maxHeight = S.minHeight;
+  const sampler = imageEl ? createImageSampler(imageEl, S.width, S.height) : null;
+  const t0 = performance.now();
+  layout = buildLayout(S, sampler);
+  editor?.draw();
+  syncBoardBtn?.();
+  if (tiles) { tiles.sections.forEach((cs) => cs.delete()); tiles = null; }
+  if (S.mount && Wasm && layout.pieces.length) {
+    const plan = planTiles(S, layout);
+    const sections = tileSections(Wasm, S, plan);
+    const polygons = sections.map((cs) => cs.toPolygons().map((loop) => loop.map((p) => (Array.isArray(p) ? p : [p.x, p.y]))));
+    tiles = { plan, sections, polygons };
+  }
+  rebuildScene();
+  frameCamera(false);
+  const ms = performance.now() - t0;
+  let plates = [];
+  try { plates = packPlates(S, layout); } catch (e) { /* too big */ }
+  const est = estimate(S, layout, tiles ? tiles.sections : null);
+  const shallow = S.mount && S.clickMount ? layout.pieces.filter((p) => socketTooShallow(S, p)).length : 0;
+  const counts = Array.from({ length: S.colorCount }, (_, c) => layout.pieces.filter((p) => p.color === c).length);
+  statsEl.innerHTML = `
+    <div><b>${layout.pieces.length}</b> pieces</div>
+    <div><b>${plates.length}</b> plates</div>
+    <div><b>${fmtGrams(est.grams)}</b> ${(MATERIALS[S.material] || MATERIALS.pla).name} · ${est.metres.toFixed(0)} m</div>
+    <div class="swatches">${counts.map((n, c) => `<span title="${n} pieces, ${fmtGrams(est.perColor[c] || 0)}"><i style="background:${S.palette[c]}"></i>${n} · ${fmtGrams(est.perColor[c] || 0)}</span>`).join('')}${est.tileGrams ? `<span title="wall tiles"><i style="background:${S.tileColor}"></i>tiles · ${fmtGrams(est.tileGrams)}</span>` : ''}</div>
+    ${tiles ? `<div><b>${tiles.plan.tiles.length}</b> wall tiles · ${tiles.plan.tiles.reduce((a, t) => a + t.screws.length, 0)} screws · ${tiles.plan.connectors.length} connectors</div>` : ''}
+    ${layout.shortened ? `<div class="warn">${layout.shortened} blades shortened so nothing touches</div>` : ''}
+    ${shallow ? `<div class="warn">${shallow} thin pieces get a small boss behind the click socket (raise min height to avoid)</div>` : ''}
+    ${S.mount && !Wasm ? '<div class="warn">Solid modelling library did not load: tiles and back numbers are off</div>' : ''}
+    <div class="muted">${ms.toFixed(0)} ms</div>`;
+  if (!mapEl.hidden) showMap();
+}
+
+// ---------- map view ----------
+const mapEl = document.getElementById('map');
+function showMap() { mapEl.innerHTML = assemblySVG(S, layout, tiles).replace(/width="[^"]+mm" height="[^"]+mm"/, 'width="100%" height="100%"'); }
+document.getElementById('tab3d').onclick = () => { mapEl.hidden = true; setTab('tab3d'); };
+document.getElementById('tabMap').onclick = () => { showMap(); mapEl.hidden = false; setTab('tabMap'); };
+function setTab(id) { for (const t of ['tab3d', 'tabMap']) document.getElementById(t).classList.toggle('active', t === id); }
+
+// ---------- file actions ----------
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+const busy = document.getElementById('busy');
+document.getElementById('exportKit').onclick = async () => {
+  busy.hidden = false;
+  try {
+    const blob = await buildKit(Wasm, S, layout, tiles, (m) => { busy.textContent = 'Building print kit: ' + m + '…'; });
+    download(blob, `wallart_${S.width}x${S.height}_${layout.pieces.length}pcs.zip`);
+  } catch (e) { alert(e.message); console.error(e); }
+  busy.hidden = true;
+};
+document.getElementById('exportMap').onclick = () => download(new Blob([assemblySVG(S, layout, tiles)], { type: 'image/svg+xml' }), 'assembly_map.svg');
+document.getElementById('saveProject').onclick = () => {
+  const data = { ...S, image: imageDataURL };
+  download(new Blob([JSON.stringify(data)], { type: 'application/json' }), 'wallart_project.json');
+};
+document.getElementById('loadProject').onchange = async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const data = JSON.parse(await f.text());
+  const { image, ...rest } = data;
+  S = { ...structuredClone(DEFAULTS), ...rest };
+  if (image) setImage(image); else { imageEl = null; imageDataURL = null; }
+  syncControls(); schedule();
+  e.target.value = '';
+};
+const boardBtn = document.getElementById('toggleBoard');
+const humanBtn = document.getElementById('toggleHuman');
+function syncBoardBtn() { boardBtn.classList.toggle('active', !!S.board); humanBtn.classList.toggle('active', !!S.human); }
+humanBtn.onclick = () => { S.human = !S.human; syncControls(); syncBoardBtn(); schedule(); };
+boardBtn.onclick = () => { S.board = !S.board; syncControls(); syncBoardBtn(); schedule(); };
+document.getElementById('screenshot').onclick = () => renderer.domElement.toBlob((b) => download(b, 'wallart.png'));
+
+// autosave settings for this browser (image excluded)
+setInterval(() => { try { localStorage.setItem('wallart', JSON.stringify(S)); } catch {} }, 2000);
+try { const saved = JSON.parse(localStorage.getItem('wallart') || 'null'); if (saved) S = { ...S, ...saved }; } catch {}
+
+buildControls();
+try { Wasm = await loadManifold(); } catch (e) { console.warn('manifold-3d failed to load', e); }
+regenerate();
+frameCamera(true);

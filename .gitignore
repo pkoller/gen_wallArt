@@ -1,0 +1,23 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+
+# local Claude Code settings (launch.json is shared)
+.claude/settings.local.json
+
+# node (not needed today, but common if tooling is added)
+node_modules/
+npm-debug.log*
+
+# exported files you may drop into the folder while testing
+*.zip
+*.3mf
+wallart_project*.json
+
+# Cloudflare / Wrangler local state
+.wrangler/
+.dev.vars

@@ -1,0 +1,101 @@
+// Piece meshes (indexed triangles), shared by the preview and the 3MF export.
+import { bladeFootprint } from './layout.js';
+import { baseOutline, baseThickness, triangulate, ccw, bladeIsBase } from './shapes.js';
+
+// Adds a closed extrusion of `poly` (CCW, local mm) from z0 to z1.
+function addPrism(verts, tris, poly, z0, z1) {
+  const n = poly.length, o = verts.length;
+  for (const [x, y] of poly) verts.push([x, y, z0]);
+  for (const [x, y] of poly) verts.push([x, y, z1]);
+  for (const [a, b, c] of triangulate(poly)) {
+    tris.push([o + a, o + c, o + b]);           // bottom, facing down
+    tris.push([o + n + a, o + n + b, o + n + c]); // top, facing up
+  }
+  for (let k = 0; k < n; k++) {
+    const a = k, b = (k + 1) % n;
+    tris.push([o + a, o + b, o + n + b]);
+    tris.push([o + a, o + n + b, o + n + a]);
+  }
+}
+
+// Mesh of one piece centred on the origin. `rot` is the extra rotation around z
+// applied to the whole piece (the preview uses the lean angle, plates use 0).
+// The blade is built in its lean frame (+x = lean) and the base plate in the panel frame.
+// The separate closed parts of a piece (base plate, blade) in the lean frame (+x = lean),
+// centred on the origin, unrotated. The base plate outline is turned into the lean frame.
+export function pieceParts(s, p) {
+  const parts = [];
+  const zb = baseThickness(s);
+
+  const base = baseOutline(s, p.theta, p.R);
+  if (base && zb > 0 && !bladeIsBase(s)) { // a full-size snapped blade already forms the base
+    const verts = [], tris = [];
+    const c = Math.cos(-p.theta), sn = Math.sin(-p.theta);
+    const local = ccw(base.map(([x, y]) => [x * c - y * sn, x * sn + y * c]));
+    addPrism(verts, tris, local, 0, zb);
+    parts.push({ verts, tris });
+  }
+
+  // blade: footprint prism from 0 to zb, then a loft to the (cut) tip
+  const verts = [], tris = [];
+  const foot = bladeFootprint(s, p);
+  const n = foot.length;
+  const ct = s.tipCut;
+  for (const [x, y] of foot) verts.push([x, y, 0]);
+  let ring = 0;
+  if (zb > 0) {
+    for (const [x, y] of foot) verts.push([x, y, zb]);
+    for (let k = 0; k < n; k++) {
+      const a = k, b = (k + 1) % n;
+      tris.push([a, b, n + b]);
+      tris.push([a, n + b, n + a]);
+    }
+    ring = n;
+  }
+  for (const [a, b, c] of triangulate(foot)) tris.push([a, c, b]); // bottom
+  const ztop = zb + p.h;
+  if (ct > 0.001) {
+    const t0 = verts.length;
+    for (const [x, y] of foot) verts.push([p.L + ct * x, ct * y, ztop]);
+    for (let k = 0; k < n; k++) {
+      const a = k, b = (k + 1) % n;
+      tris.push([ring + a, ring + b, t0 + b]);
+      tris.push([ring + a, t0 + b, t0 + a]);
+    }
+    for (const [a, b, c] of triangulate(foot)) tris.push([t0 + a, t0 + b, t0 + c]); // flat top
+  } else {
+    const apex = verts.length;
+    verts.push([p.L, 0, ztop]);
+    for (let k = 0; k < n; k++) tris.push([ring + k, ring + ((k + 1) % n), apex]);
+  }
+  parts.push({ verts, tris });
+  return parts;
+}
+
+export function rotateMesh(m, rot) {
+  if (!rot) return m;
+  const cr = Math.cos(rot), sr = Math.sin(rot);
+  for (const v of m.verts) { const x = v[0], y = v[1]; v[0] = x * cr - y * sr; v[1] = x * sr + y * cr; }
+  return m;
+}
+
+// All parts of one piece as one mesh (overlapping shells). `rot` is the rotation
+// around z applied to the whole piece: the preview uses the lean angle, plates use 0.
+export function pieceMesh(s, p, rot = p.theta) {
+  const verts = [], tris = [];
+  for (const part of pieceParts(s, p)) {
+    const o = verts.length;
+    verts.push(...part.verts);
+    for (const [a, b, c] of part.tris) tris.push([a + o, b + o, c + o]);
+  }
+  return rotateMesh({ verts, tris }, rot);
+}
+
+export function meshVolume({ verts, tris }) {
+  let v = 0;
+  for (const [a, b, c] of tris) {
+    const A = verts[a], B = verts[b], C = verts[c];
+    v += (A[0] * (B[1] * C[2] - B[2] * C[1]) - A[1] * (B[0] * C[2] - B[2] * C[0]) + A[2] * (B[0] * C[1] - B[1] * C[0])) / 6;
+  }
+  return v; // mm^3
+}
