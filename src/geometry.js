@@ -28,7 +28,8 @@ export function pieceParts(s, p) {
   const zb = baseThickness(s);
 
   const base = pieceBase(s, p);
-  if (base && zb > 0 && !bladeIsBase(s)) { // a full-size snapped blade already forms the base
+  // a full-size snapped blade already forms the base, unless the base is trimmed under a free blade
+  if (base && zb > 0 && (!bladeIsBase(s) || p.freeBlade)) {
     const verts = [], tris = [];
     const c = Math.cos(-p.theta), sn = Math.sin(-p.theta);
     const local = ccw(base.map(([x, y]) => [x * c - y * sn, x * sn + y * c]));
@@ -41,9 +42,12 @@ export function pieceParts(s, p) {
   const foot = bladeFootprint(s, p);
   const n = foot.length;
   const ct = s.tipCut;
-  for (const [x, y] of foot) verts.push([x, y, 0]);
+  // a free blade on a trimmed piece sits on top of the trimmed base plate (from zb up),
+  // so the plate below it keeps the cut edge
+  const z0 = p.freeBlade ? zb : 0;
+  for (const [x, y] of foot) verts.push([x, y, z0]);
   let ring = 0;
-  if (zb > 0) {
+  if (zb > 0 && !p.freeBlade) {
     for (const [x, y] of foot) verts.push([x, y, zb]);
     for (let k = 0; k < n; k++) {
       const a = k, b = (k + 1) % n;

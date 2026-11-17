@@ -10,7 +10,8 @@ export const DEFAULTS = {
   grid: 'hex',          // hex | square
   cell: 50,             // piece size across flats, mm
   gap: 1.5,             // gap between neighbouring pieces, mm
-  edgeCut: 0,           // mm: trim the outer pieces along the outline moved this far inward (0 = off)
+  edgeCut: 0,
+  edgeBladesFree: false, // with an edge cut: trim only the base plates, blades keep their full shape           // mm: trim the outer pieces along the outline moved this far inward (0 = off)
   // base plate
   baseShape: 'cell',    // cell | circle | polygon | blade | none
   base: 2,              // base plate thickness, mm
@@ -169,7 +170,7 @@ export function bladeFootprint(s, p) {
     return ccw(toLean(src, p.theta).map(([x, y]) => [x * k, y * k]));
   }
   const foot = bladeOutline(s).map(([x, y]) => [x * p.rho, y * p.rho]);
-  return p.cut ? clipConvex(foot, toLean(p.cut, p.theta)) : foot;
+  return p.cut && !p.freeBlade ? clipConvex(foot, toLean(p.cut, p.theta)) : foot;
 }
 
 // Highest point of piece q's blade above panel point (X, Y), or -Infinity.
@@ -321,13 +322,17 @@ export function buildLayout(s, image) {
           const fullBase = baseOutline(s, theta, R);
           p.baseClip = fullBase ? clipConvex(fullBase, rel) : null;
           if (p.baseClip && p.baseClip.length < 3) { dropped++; continue; }
-          p.snapClip = clipConvex(baseOutline(snapBaseSettings(s), theta, R), rel);
+          // "blades may grow past the cut": only the base plate is trimmed
+          if (s.edgeBladesFree) p.freeBlade = true;
+          else p.snapClip = clipConvex(baseOutline(snapBaseSettings(s), theta, R), rel);
           trimmed++;
         }
       }
       p.foot = bladeFootprint(s, p);
       if (p.foot.length < 3 || polygonArea(p.foot) < 1) { dropped++; continue; }
-      if (p.anchor) p.lc = toLean([p.anchor], theta)[0];
+      if (p.anchor && !p.freeBlade) p.lc = toLean([p.anchor], theta)[0];
+      // a free blade whose footprint reaches past the trimmed base needs supports
+      if (p.freeBlade) { const relLean = toLean(p.cut, theta); p.overhangsBase = !p.foot.every(([fx, fy]) => pointInPolygon(fx, fy, relLean)); }
       p.rmax = Math.max(...p.foot.map(([fx, fy]) => Math.hypot(fx, fy)));
       const mFront = Math.max(...p.foot.map(([fx]) => fx)); // front-most footprint point, mm
       // printability: the front of the blade may overhang by at most 45 degrees
@@ -343,7 +348,7 @@ export function buildLayout(s, image) {
       // still allow a fair lean. maxFrontShift checks every level of the edge.
       p.L = Math.max(0, Math.min(p.Lwant, mFront * (1 - cTop) + maxFrontShift(s, h)));
       // with an edge cut, no part of a blade may reach over the cut line
-      if (rel) { p.rel = rel; fitInsideCut(s, p); }
+      if (rel && !s.edgeBladesFree) { p.rel = rel; fitInsideCut(s, p); }
       p.shortened = p.L < p.Lwant - 1e-6;
       pieces.push(p);
       byKey.set(i + ',' + j, p);
@@ -427,6 +432,7 @@ export function buildLayout(s, image) {
     cut,
     trimmed,
     dropped,
+    freeBlades: pieces.filter((p) => p.overhangsBase).length,
     shortened: pieces.filter((p) => p.shortened).length,
     untwisted: pieces.filter((p) => p.untwisted).length,
     steepTwist: pieces.filter((p) => p.steepTwist).length,
