@@ -4,6 +4,7 @@
 // that join it to its neighbours with printed bow-tie keys.
 import { mountDims, mountPoint, textSection, scope, fromManifold } from './csg.js';
 import { pointInPolygon, insetConvex } from './shapes.js';
+import { pieceBase } from './layout.js';
 
 const MARGIN = 6;     // mm from the plate edge
 const SEAM = 0.15;    // gap on each side of a tile seam
@@ -179,13 +180,77 @@ export function tileSections(W, s, plan) {
   });
 }
 
+// The piece that carries the tile number on the tile's back (kept solid)
+function tileHost(tile) {
+  const whole = tile.pieces.filter((p) => !p.cut);
+  return (whole.length ? whole : tile.pieces).reduce((a, p) => (Math.hypot(p.x - tile.cx, p.y - tile.cy) < Math.hypot(a.x - tile.cx, a.y - tile.cy) ? p : a));
+}
+
+// Lightweight tiles: a window through the tile under each piece, leaving a rim
+// around the piece, a hub for its click pin and three spokes (one through the
+// key pin). Screws, connectors, glued pieces and the tile number stay solid.
+// Returns a CrossSection (panel mm) the caller frees, or null.
+export function tileHoles(W, s, plan, tile, section) {
+  if (!s.lightweight) return null;
+  const k = scope();
+  try {
+    const d = mountDims(s);
+    const rim = s.rimWidth, spoke = s.spokeWidth;
+    const host = tileHost(tile);
+    let holes = null;
+    for (const p of tile.pieces) {
+      const mp = mountPoint(s, p);
+      if (!mp.socket || p === host) continue; // glued pieces and the number host stay solid
+      const base = pieceBase(s, p) || cellPolygon(s, 0, 0, -s.gap / (s.grid === 'hex' ? Math.sqrt(3) : Math.SQRT2)); // piece-sized cell
+      const outline = k(new W.CrossSection([base.map(([x, y]) => [x + p.x, y + p.y])], 'Positive'));
+      let win = k(outline.offset(-rim, 'Miter', 2));
+      if (win.area() < 1) continue;
+      const cx = p.x + mp.x, cy = p.y + mp.y;
+      // hub around the pin, with spokes out to the rim
+      let keep = k(W.CrossSection.circle(d.PIN_R + d.BARB + spoke, 32).translate([cx, cy]));
+      for (const deg of [90, 210, 330]) {
+        const bar = k(W.CrossSection.square([spoke, s.cell * 1.2], false).translate([-spoke / 2, 0]).rotate(deg - 90).translate([cx, cy]));
+        keep = k(keep.add(bar));
+      }
+      if (mp.key) keep = k(keep.add(k(W.CrossSection.circle(d.KEY_R + spoke, 20).translate([cx, cy + d.keyY]))));
+      win = k(win.subtract(keep));
+      // only worth it if the material removed beats the extra walls printed around the window
+      const T = s.tileThickness, tb = Math.min(s.topBottom, T / 2);
+      let perim = 0;
+      for (const loop of win.toPolygons()) {
+        const pts = loop.map((q) => (Array.isArray(q) ? q : [q.x, q.y]));
+        for (let i = 0; i < pts.length; i++) { const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % pts.length]; perim += Math.hypot(x2 - x1, y2 - y1); }
+      }
+      const saved = win.area() * (2 * tb + (T - 2 * tb) * (s.infill / 100));
+      const added = perim * T * s.wallThickness;
+      if (saved <= added) continue;
+      holes = holes ? k(holes.add(win)) : win;
+    }
+    if (!holes) return null;
+    // keep material around screws and connector pockets
+    const keepOut = [];
+    for (const sc of tile.screws) keepOut.push(k(W.CrossSection.circle(s.screwDiameter + 0.3 + rim, 32).translate([sc.x, sc.y])));
+    for (const c of tile.pockets) keepOut.push(k(new W.CrossSection([place(bowtie(s, 0.15 + rim), c.x, c.y, c.ang)], 'Positive')));
+    for (const ko of keepOut) holes = k(holes.subtract(ko));
+    // never break through the tile's own edge
+    holes = k(holes.intersect(k(section.offset(-rim, 'Miter', 2))));
+    return holes.area() > 1 ? holes.offset(0, 'Miter', 2) : null; // copy that survives free()
+  } finally { k.free(); }
+}
+
 // Full tile solid in panel coordinates, z = 0 at the wall.
-export function tileSolid(W, s, plan, tile, section) {
+// holes: the tile's lightweight windows (from tileHoles) or null.
+export function tileSolid(W, s, plan, tile, section, holes = undefined) {
   const k = scope();
   try {
     const d = mountDims(s);
     const T = s.tileThickness;
     let man = k(section.extrude(T));
+    const win = holes === undefined ? tileHoles(W, s, plan, tile, section) : holes;
+    if (win) {
+      man = k(man.subtract(k(k(win.extrude(T + 2)).translate([0, 0, -1]))));
+      if (holes === undefined) win.delete();
+    }
     const adds = [];
     if (s.clickMount) {
       // split pin with a barb: two springy halves that click into the piece's socket.
@@ -218,8 +283,7 @@ export function tileSolid(W, s, plan, tile, section) {
       cuts.push(k(cs.extrude(pocketDepth + 0.05).translate([0, 0, -0.05])));
     }
     // tile number on the back (wall side), readable from behind
-    const whole = tile.pieces.filter((p) => !p.cut);
-    const host = (whole.length ? whole : tile.pieces).reduce((a, p) => (Math.hypot(p.x - tile.cx, p.y - tile.cy) < Math.hypot(a.x - tile.cx, a.y - tile.cy) ? p : a));
+    const host = tileHost(tile);
     const th = Math.min(10, s.cell * 0.28);
     cuts.push(k(k(textSection(W, String(tile.n), th, true)).extrude(0.65).translate([host.x, host.y, -0.05])));
     if (cuts.length) man = k(man.subtract(k(W.Manifold.union(cuts))));

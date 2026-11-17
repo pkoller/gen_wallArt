@@ -6,7 +6,7 @@ import { pieceMesh } from './geometry.js';
 import { BLADE_SHAPES, BASE_SHAPES, DEFAULT_CUSTOM, bladeOutline, rawBladeOutline } from './shapes.js';
 import { packPlates, estimate, buildKit, assemblySVG, MATERIALS } from './export.js';
 import { loadManifold, socketTooShallow, fromManifold } from './csg.js';
-import { planTiles, tileSections } from './tiles.js';
+import { planTiles, tileSections, tileHoles, tileSolid } from './tiles.js';
 import { BOARD_SHAPES, WOODS, boardMesh, boardContent } from './board.js';
 import { humanFigure } from './human.js';
 
@@ -110,7 +110,11 @@ const SECTIONS = [
   ['Back & mounting', [
     { k: 'backNumbers', t: 'check', label: 'Number on back' },
     { k: 'numberDepth', t: 'range', label: 'Number depth (mm)', min: 0.2, max: 1.5, step: 0.05, show: () => S.backNumbers },
+    { k: 'showPieces', t: 'check', label: 'Show blades' },
     { k: 'mount', t: 'check', label: 'Wall tiles' },
+    { k: 'lightweight', t: 'check', label: 'Lightweight tiles', show: () => S.mount },
+    { k: 'rimWidth', t: 'range', label: 'Window rim (mm)', min: 1.5, max: 10, step: 0.5, show: () => S.mount && S.lightweight },
+    { k: 'spokeWidth', t: 'range', label: 'Spoke width (mm)', min: 1.5, max: 8, step: 0.5, show: () => S.mount && S.lightweight },
     { k: 'tileThickness', t: 'range', label: 'Tile thickness (mm)', min: 2.5, max: 8, step: 0.1, show: () => S.mount },
     { k: 'tileSize', t: 'range', label: 'Max tile size (mm)', min: 80, max: 400, step: 5, show: () => S.mount },
     { k: 'tileColor', t: 'color', label: 'Tile colour', show: () => S.mount },
@@ -541,23 +545,23 @@ function rebuildScene() {
     sceneExt = Math.max(sceneExt, 2 * ext);
     wall.position.z = -T - S.boardThickness - 12; // board hangs slightly off the wall
   } else wall.position.z = -T - 2;
+  tileMeshes = [];
   if (tiles) {
     tiles.sections.forEach((cs, i) => {
-      const man = cs.extrude(T);
-      const m = fromManifold(man);
-      man.delete();
-      const arr = [];
-      for (const tr of m.tris) for (const vi of tr) { const v = m.verts[vi]; arr.push(v[0], v[1], v[2] - T); }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
-      g.computeVertexNormals();
+      // quick version: the flat tile with its lightweight windows
+      const flat = tiles.holes[i] ? cs.subtract(tiles.holes[i]) : null;
+      const man = (flat || cs).extrude(T);
+      const g = geometryFrom(fromManifold(man), -T);
+      man.delete(); if (flat) flat.delete();
       const col = new THREE.Color(S.tileColor).offsetHSL(0, 0, i % 2 ? -0.04 : 0);
       const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: col, roughness: 0.9, flatShading: true }));
       mesh.receiveShadow = true; mesh.castShadow = true;
       group.add(mesh);
+      tileMeshes.push(mesh);
     });
+    scheduleTileDetail();
   } else if (!S.board) addBoard();
-  addPieces();
+  if (S.showPieces) addPieces();
   // what the camera and the sun must cover
   const half = S.board ? sceneExt / 2 : Math.max(S.width, S.height) / 2;
   sceneBox = { x0: -half, x1: half, y0: -half, y1: half };
@@ -569,6 +573,38 @@ function rebuildScene() {
 }
 
 let sceneExt = 600;
+let tileMeshes = [];
+
+function geometryFrom(m, dz = 0) {
+  const arr = [];
+  for (const tr of m.tris) for (const vi of tr) { const v = m.verts[vi]; arr.push(v[0], v[1], v[2] + dz); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+// Full tile detail (pins, key pins, screw countersinks, pockets) as printed.
+// It is heavier, so it is built tile by tile once editing has paused.
+let detailTimer = null;
+function scheduleTileDetail() {
+  clearTimeout(detailTimer);
+  detailTimer = setTimeout(buildTileDetail, 450);
+}
+async function buildTileDetail() {
+  const job = tiles;
+  if (!job || !Wasm) return;
+  for (let i = 0; i < job.plan.tiles.length; i++) {
+    await new Promise((r) => setTimeout(r, 0));
+    if (tiles !== job || !tileMeshes[i]) return; // the design changed meanwhile
+    try {
+      const { mesh } = tileSolid(Wasm, S, job.plan, job.plan.tiles[i], job.sections[i], job.holes[i]);
+      const g = geometryFrom(mesh, -S.tileThickness);
+      tileMeshes[i].geometry.dispose();
+      tileMeshes[i].geometry = g;
+    } catch (e) { console.warn('tile detail failed', e); }
+  }
+}
 let sceneBox = { x0: -300, x1: 300, y0: -300, y1: 300 }; // art + person + floor (sun, shadows)
 let artHalf = 300;      // half size of the art (incl. board); the camera orbits its centre
 let humanBox = null;    // { x1, y1 } right edge and head of the person, or null
@@ -696,12 +732,13 @@ function regenerate() {
   layout = buildLayout(S, sampler);
   editor?.draw();
   syncBoardBtn?.();
-  if (tiles) { tiles.sections.forEach((cs) => cs.delete()); tiles = null; }
+  if (tiles) { tiles.sections.forEach((cs) => cs.delete()); tiles.holes.forEach((h) => h && h.delete()); tiles = null; }
   if (S.mount && Wasm && layout.pieces.length) {
     const plan = planTiles(S, layout);
     const sections = tileSections(Wasm, S, plan);
     const polygons = sections.map((cs) => cs.toPolygons().map((loop) => loop.map((p) => (Array.isArray(p) ? p : [p.x, p.y]))));
-    tiles = { plan, sections, polygons };
+    const holes = plan.tiles.map((t, i) => tileHoles(Wasm, S, plan, t, sections[i]));
+    tiles = { plan, sections, polygons, holes };
   }
   rebuildScene();
   frameCamera(fitNext);
@@ -709,7 +746,7 @@ function regenerate() {
   const ms = performance.now() - t0;
   let plates = [];
   try { plates = packPlates(S, layout); } catch (e) { /* too big */ }
-  const est = estimate(S, layout, tiles ? tiles.sections : null);
+  const est = estimate(S, layout, tiles ? tiles.sections : null, tiles ? tiles.holes : null);
   const shallow = S.mount && S.clickMount ? layout.pieces.filter((p) => socketTooShallow(S, p)).length : 0;
   const counts = Array.from({ length: S.colorCount }, (_, c) => layout.pieces.filter((p) => p.color === c).length);
   statsEl.innerHTML = `

@@ -82,7 +82,8 @@ function triSurfaces(mesh, skip = () => false) {
 const polyArea = (pts) => { let a = 0; for (let i = 0; i < pts.length; i++) { const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % pts.length]; a += x1 * y2 - x2 * y1; } return Math.abs(a / 2); };
 
 // Filament estimate. sections: tile CrossSections (or null when tiles are off).
-export function estimate(s, layout, sections) {
+// holes: lightweight windows per tile (CrossSection or null), optional
+export function estimate(s, layout, sections, holes = null) {
   const density = (MATERIALS[s.material] || MATERIALS.pla).density;
   const zb = baseThickness(s);
   const perColor = new Array(Math.max(1, s.colorCount)).fill(0);
@@ -107,17 +108,18 @@ export function estimate(s, layout, sections) {
   }
   let tilePrinted = 0;
   if (sections) {
-    for (const cs of sections) {
-      const area = cs.area(), T = s.tileThickness;
+    sections.forEach((cs, i) => {
+      const win = holes ? holes[i] : null;
+      const area = cs.area() - (win ? win.area() : 0), T = s.tileThickness;
       let perim = 0;
-      for (const loop of cs.toPolygons()) {
+      for (const loop of [...cs.toPolygons(), ...(win ? win.toPolygons() : [])]) {
         const pts = loop.map((q) => (Array.isArray(q) ? q : [q.x, q.y]));
         for (let i = 0; i < pts.length; i++) perim += Math.hypot(pts[(i + 1) % pts.length][0] - pts[i][0], pts[(i + 1) % pts.length][1] - pts[i][1]);
       }
       const vol = area * T;
       solid += vol;
       tilePrinted += printedVolume(s, vol, [[area, 1], [area, 1], [perim * T, 0]]);
-    }
+    });
     printed += tilePrinted;
   }
   const g = (v) => (v / 1000) * density;
@@ -319,7 +321,7 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}) {
   }
   const { image, ...settings } = s;
   zip.file('project.json', JSON.stringify(settings, null, 2));
-  const est = estimate(s, layout, tiles ? tiles.sections : null);
+  const est = estimate(s, layout, tiles ? tiles.sections : null, tiles ? tiles.holes : null);
   const lines = [
     'gen_wallArt print kit',
     `Panel: ${s.width} x ${s.height} mm, ${s.shape}, ${layout.pieces.length} pieces`,

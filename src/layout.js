@@ -64,6 +64,10 @@ export const DEFAULTS = {
   screwDiameter: 4,
   clickMount: true,
   connectors: 1,
+  lightweight: true,    // windows through the tiles under the pieces
+  rimWidth: 3,          // mm of tile kept around each window
+  spokeWidth: 2.5,      // mm, spokes from the rim to each click pin
+  showPieces: true,     // preview only: hide the pieces to see the mounting
   fitClearance: 0.2,
   // scale figure (preview only)
   human: true,
