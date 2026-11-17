@@ -1,0 +1,20 @@
+// Real filaments on the shelf. A palette colour that matches one of these is
+// that filament: the preview gives it the right finish (silk shine,
+// translucency) and the print kit names it.
+// finish: 'matte' | 'silk' | 'translucent'
+export const FILAMENTS = [
+  { name: 'Transparent orange', hex: '#ff7418', finish: 'translucent' },
+  { name: 'Eryone Silk Gold', hex: '#d9a440', finish: 'silk' },
+  { name: 'Eryone Silk Copper', hex: '#b5643a', finish: 'silk' },
+];
+
+export function filamentFor(hex) {
+  const h = String(hex || '').toLowerCase();
+  return FILAMENTS.find((f) => f.hex === h) || null;
+}
+
+// "colour 2 (#d9a440)" -> "colour 2 (Eryone Silk Gold, #d9a440)"
+export function colourLabel(hex) {
+  const f = filamentFor(hex);
+  return f ? `${f.name}, ${hex}` : hex;
+}

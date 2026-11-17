@@ -29,7 +29,10 @@ h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: 
 .row { display: grid; grid-template-columns: 110px 1fr 40px; align-items: center; gap: 8px; margin: 6px 0; }
 .row[hidden] { display: none; }
 .row .name { color: #444; }
-.row select, .row input[type=file], .row .palette, .row .seed { grid-column: 2 / 4; }
+.row select, .row input[type=file], .row .palette, .row .seed, .row .filaments { grid-column: 2 / 4; }
+.filaments { display: flex; flex-direction: column; gap: 4px; }
+.filaments select { width: 100%; }
+.filaments select[hidden] { display: none; }
 .row input[type=range] { width: 100%; accent-color: var(--accent); }
 .row output { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
 select, input[type=number] { width: 100%; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: #fff; font: inherit; }

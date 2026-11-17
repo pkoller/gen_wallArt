@@ -9,6 +9,8 @@ import { loadManifold, socketTooShallow, fromManifold } from './csg.js';
 import { planTiles, tileSections, tileHoles, tileSolid } from './tiles.js';
 import { BOARD_SHAPES, WOODS, boardMesh, boardContent } from './board.js';
 import { humanFigure } from './human.js';
+import { FILAMENTS, filamentFor } from './filaments.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 // Curated palettes, ordered dark -> light so "By height" reads as depth.
 const PALETTES = {
@@ -24,6 +26,7 @@ const PALETTES = {
   'Neon pop': ['#1b1b1b', '#2f80ed', '#00c2a8', '#ffb400', '#ff3d7f', '#f5f5f5'],
   'Gold & ink': ['#14213d', '#1f3a5f', '#b08d57', '#e5c07b', '#f4ecd8', '#000000'],
   'Coral reef': ['#03494a', '#0f7173', '#f05d5e', '#f9a387', '#fde8d7', '#272932'],
+  'My filaments': ['#b5643a', '#ff7418', '#d9a440', '#b5643a', '#ff7418', '#d9a440'],
 };
 
 const PRESETS = {
@@ -104,6 +107,7 @@ const SECTIONS = [
     { k: 'colorCount', t: 'range', label: 'Colours', min: 1, max: 6, step: 1 },
     { k: 'palettes', t: 'palettes', label: 'Presets' },
     { k: 'palette', t: 'palette', label: 'Palette' },
+    { k: 'filaments', t: 'filaments', label: 'Filament' },
     { k: 'colorFreq', t: 'range', label: 'Frequency', min: 0.2, max: 8, step: 0.1, show: () => ['rings', 'stripes', 'noise'].includes(S.colorMode) },
     { k: 'colorAngle', t: 'range', label: 'Angle (°)', min: 0, max: 360, step: 1, show: () => ['stripes', 'direction'].includes(S.colorMode) },
   ]],
@@ -256,7 +260,7 @@ function buildControls() {
     const sec = document.createElement('section');
     sec.innerHTML = `<h2>${title}</h2>`;
     for (const c of ctrls) {
-      const row = document.createElement(['range', 'shapeEditor', 'seed', 'palette', 'palettes'].includes(c.t) ? 'div' : 'label');
+      const row = document.createElement(['range', 'shapeEditor', 'seed', 'palette', 'palettes', 'filaments'].includes(c.t) ? 'div' : 'label');
       row.className = 'row';
       const name = document.createElement('span');
       name.className = 'name';
@@ -292,8 +296,23 @@ function buildControls() {
         for (let i = 0; i < 6; i++) {
           const ci = document.createElement('input');
           ci.type = 'color';
-          ci.oninput = () => { S.palette[i] = ci.value; schedule(); };
+          ci.oninput = () => { S.palette[i] = ci.value; syncFilaments(); schedule(); };
           input.appendChild(ci);
+        }
+      } else if (c.t === 'filaments') {
+        // one drop-down per colour: pick a filament you own, or keep a custom colour
+        input = document.createElement('div');
+        input.className = 'filaments';
+        for (let i = 0; i < 6; i++) {
+          const sel = document.createElement('select');
+          sel.innerHTML = `<option value="">Colour ${i + 1}: custom</option>` +
+            FILAMENTS.map((f) => `<option value="${f.hex}">Colour ${i + 1}: ${f.name}</option>`).join('');
+          sel.onchange = () => {
+            if (!sel.value) return;
+            S.palette[i] = sel.value;
+            syncControls(); schedule();
+          };
+          input.appendChild(sel);
         }
       } else if (c.t === 'seed') {
         input = document.createElement('div');
@@ -361,6 +380,7 @@ function syncControls() {
     else if (c.t === 'check') input.checked = !!S[c.k];
     else if (c.t === 'color') input.value = S[c.k];
     else if (c.t === 'palette') [...input.children].forEach((ci, i) => { ci.value = S.palette[i]; });
+    else if (c.t === 'filaments') [...input.children].forEach((sel, i) => { sel.value = filamentFor(S.palette[i])?.hex || ''; });
     else if (c.t === 'seed') input.querySelector('input').value = S.seed;
   }
   refreshVisibility();
@@ -487,7 +507,7 @@ function selfIntersects(pts) {
 function refreshVisibility() {
   for (const { c, row, input } of rows) {
     row.hidden = c.show ? !c.show() : false;
-    if (c.t === 'palette') [...input.children].forEach((ci, i) => { ci.hidden = i >= S.colorCount; });
+    if (c.t === 'palette' || c.t === 'filaments') [...input.children].forEach((ci, i) => { ci.hidden = i >= S.colorCount; });
   }
 }
 
@@ -667,10 +687,33 @@ function addPieces() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
     g.computeVertexNormals();
-    const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: S.palette[c], roughness: 0.55, flatShading: true }));
+    const mesh = new THREE.Mesh(g, pieceMaterial(S.palette[c]));
     mesh.castShadow = true; mesh.receiveShadow = true;
+    if (mesh.material.transparent) mesh.renderOrder = 1;
     group.add(mesh);
   });
+}
+
+// Preview finish of a palette colour: known filaments get their look.
+let silkEnv = null; // soft studio reflections, only for silk filaments
+function pieceMaterial(hex) {
+  const f = filamentFor(hex);
+  if (f?.finish === 'silk') {
+    if (!silkEnv) silkEnv = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+    return new THREE.MeshStandardMaterial({ color: hex, metalness: 0.55, roughness: 0.3, envMap: silkEnv, envMapIntensity: 0.9, flatShading: true });
+  }
+  if (f?.finish === 'translucent') {
+    return new THREE.MeshPhysicalMaterial({
+      color: hex, roughness: 0.25, transparent: true, opacity: 0.72,
+      emissive: hex, emissiveIntensity: 0.18, clearcoat: 0.6, flatShading: true,
+    });
+  }
+  return new THREE.MeshStandardMaterial({ color: hex, roughness: 0.55, flatShading: true });
+}
+
+// Keep the filament drop-downs in step with the colour pickers
+function syncFilaments() {
+  document.querySelectorAll('.filaments select').forEach((sel, i) => { sel.value = filamentFor(S.palette[i])?.hex || ''; });
 }
 
 function finishScene() {
@@ -764,7 +807,7 @@ function regenerate() {
     <div><b>${layout.pieces.length}</b> pieces</div>
     <div><b>${plates.length}</b> plates</div>
     <div><b>${fmtGrams(est.grams)}</b> ${(MATERIALS[S.material] || MATERIALS.pla).name} · ${est.metres.toFixed(0)} m</div>
-    <div class="swatches">${counts.map((n, c) => `<span title="${n} pieces, ${fmtGrams(est.perColor[c] || 0)}"><i style="background:${S.palette[c]}"></i>${n} · ${fmtGrams(est.perColor[c] || 0)}</span>`).join('')}${est.tileGrams ? `<span title="wall tiles"><i style="background:${S.tileColor}"></i>tiles · ${fmtGrams(est.tileGrams)}</span>` : ''}</div>
+    <div class="swatches">${counts.map((n, c) => `<span title="${filamentFor(S.palette[c]) ? filamentFor(S.palette[c]).name + ': ' : ''}${n} pieces, ${fmtGrams(est.perColor[c] || 0)}"><i style="background:${S.palette[c]}"></i>${n} · ${fmtGrams(est.perColor[c] || 0)}</span>`).join('')}${est.tileGrams ? `<span title="wall tiles"><i style="background:${S.tileColor}"></i>tiles · ${fmtGrams(est.tileGrams)}</span>` : ''}</div>
     ${tiles ? `<div><b>${tiles.plan.tiles.length}</b> wall tiles · ${tiles.plan.tiles.reduce((a, t) => a + t.screws.length, 0)} screws · ${tiles.plan.connectors.length} connectors</div>` : ''}
     ${layout.freeBlades ? `<div class="warn">${layout.freeBlades} edge blades overhang their trimmed base by more than 45°: print those with supports</div>` : ''}
     ${layout.trimmed || layout.dropped ? `<div>${layout.trimmed} edge pieces trimmed${layout.dropped ? `, ${layout.dropped} slivers left out` : ''}</div>` : ''}
