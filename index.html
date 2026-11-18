@@ -39,6 +39,7 @@
         <button id="screenshot">PNG</button>
         <button id="exportMap">Assembly map</button>
         <button id="exportKit" class="primary">Download print kit</button>
+        <button id="requestPrint" class="cta" hidden title="Have this design printed and delivered">Request a print</button>
       </div>
     </div>
     <div id="view"></div>
@@ -46,6 +47,25 @@
     <div id="stats"></div>
     <div id="busy" hidden>Building print kit…</div>
   </main>
+  <dialog id="requestDlg" aria-labelledby="reqTitle">
+    <form id="requestForm" novalidate>
+      <h2 id="reqTitle">Request a print</h2>
+      <p class="muted">Like what you made? Send us this design and we'll get back to you with a price and delivery time. No obligation.</p>
+      <div class="req-design"><img id="reqThumb" alt="Your design" /><div id="reqSummary"></div></div>
+      <label>Name *<input name="name" required maxlength="100" autocomplete="name" /></label>
+      <label>Email *<input name="email" type="email" required maxlength="200" autocomplete="email" /></label>
+      <label>City / country<input name="place" maxlength="200" autocomplete="address-level2" /></label>
+      <label>Message<textarea name="message" rows="3" maxlength="2000" placeholder="Questions, wishes, deadline…"></textarea></label>
+      <label class="hp" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off" /></label>
+      <label class="check"><input type="checkbox" name="consent" required /><span>I agree that my details and this design are stored and used to answer my request.</span></label>
+      <div id="turnstile"></div>
+      <p id="reqMsg" role="status"></p>
+      <div class="dlg-btns">
+        <button type="button" id="reqCancel">Cancel</button>
+        <button type="submit" class="cta" id="reqSend">Send request</button>
+      </div>
+    </form>
+  </dialog>
   <script type="module" src="src/main.js"></script>
 </body>
 </html>

@@ -120,6 +120,59 @@ One-time setup:
 5. Redeploy. Then open `https://gen-wallart.pages.dev/gallery/`, enter your
    email, and the code you receive.
 
+## Print requests
+
+The orange **Request a print** button (top right) opens a form: name, email,
+city/country, message and a consent tick box, plus the current design with a
+preview picture. `functions/api/request.js` stores the request in D1 (table
+`requests`) and emails it to you. The email has the design attached
+(`design.json`, open it with Load) and its Reply-To is the customer, so you can
+answer straight from your mailbox. All requests are also listed in the gallery
+under **Print requests** (`/gallery/#requests`).
+
+The button only appears once the setup below is done (`GET /api/request`
+reports `enabled`).
+
+**Protection against mass sending**
+
+- Cloudflare **Turnstile** (bot check) on every request; tokens are single-use
+  and verified on the server.
+- A hidden trap field that only bots fill in.
+- Field and body size limits.
+- Hard caps per 24 hours, whatever happens: at most **25 emails** and
+  **200 stored requests** (`MAX_EMAILS`, `MAX_STORED` in `request.js`).
+  Beyond 25 the requests are still stored (marked "not emailed" in the
+  gallery); beyond 200 the form says "try again tomorrow".
+- The email key is only on the server, never in the page.
+
+**One-time setup**
+
+1. **Turnstile:** Cloudflare dashboard → Turnstile → Add widget. Hostname
+   `gen-wallart.pages.dev`, mode Managed. Copy both keys.
+2. **Email, option A (recommended): Resend.** Sign up at resend.com with the
+   address that should receive the requests, then API Keys → Create API key
+   (sending access). Without your own domain Resend sends from
+   `onboarding@resend.dev`, and only to your own account address, which is
+   exactly what this needs.
+   **Option B: Web3Forms** (as on the Knochenwerk site): use an access key
+   instead. Plain text email, no attachments; the free plan may refuse
+   server-side sending, in which case requests are still stored in the gallery.
+3. Pages project → Settings → Variables and Secrets (Production):
+
+   | Name | Type | Value |
+   | --- | --- | --- |
+   | `TURNSTILE_SITE_KEY` | Text | Turnstile site key |
+   | `TURNSTILE_SECRET` | Secret | Turnstile secret key |
+   | `RESEND_API_KEY` | Secret | Resend API key (option A) |
+   | `REQUEST_TO` | Text | your email address, the Resend account address (option A) |
+   | `REQUEST_FROM` | Text | optional, only with your own verified domain in Resend |
+   | `WEB3FORMS_KEY` | Secret | Web3Forms access key (option B, instead of Resend) |
+
+4. Redeploy.
+
+The form collects personal data (name, email), so the site should have a
+privacy notice (Datenschutzerklärung) and, if it is commercial, an imprint.
+
 ## Project layout
 
 | Path | What it does |
@@ -137,6 +190,7 @@ One-time setup:
 | `serve.mjs` | Tiny local static server |
 | `functions/api/export.js` | Cloudflare Pages Function: anonymous export counter (D1) |
 | `functions/api/exports.js`, `server/` | Owner-only gallery data, Access token check, table setup |
+| `functions/api/request.js` | Print request form: Turnstile check, daily caps, email (Resend or Web3Forms) |
 | `gallery/` | Owner's gallery of exported designs |
 | `src/filename.js` | Suggested file names for Save (colours, pieces, panel shape) |
 | `PLAN.md` | Design notes and iteration history |

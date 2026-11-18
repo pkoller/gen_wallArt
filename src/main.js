@@ -803,6 +803,7 @@ function schedule() {
 }
 
 const statsEl = document.getElementById('stats');
+let lastStats = { pieces: 0, plates: 0, grams: 0 };
 const fmtGrams = (g) => (g >= 1000 ? (g / 1000).toFixed(2) + ' kg' : g.toFixed(0) + ' g');
 function regenerate() {
   if (S.maxHeight < S.minHeight) S.maxHeight = S.minHeight;
@@ -826,6 +827,7 @@ function regenerate() {
   let plates = [];
   try { plates = packPlates(S, layout); } catch (e) { /* too big */ }
   const est = estimate(S, layout, tiles ? tiles.sections : null, tiles ? tiles.holes : null);
+  lastStats = { pieces: layout.pieces.length, plates: plates.length, grams: est.grams };
   const shallow = S.mount && S.clickMount ? layout.pieces.filter((p) => socketTooShallow(S, p)).length : 0;
   const counts = Array.from({ length: S.colorCount }, (_, c) => layout.pieces.filter((p) => p.color === c).length);
   statsEl.innerHTML = `
@@ -953,6 +955,95 @@ humanBtn.onclick = () => { S.human = !S.human; requestFit(); syncControls(); syn
 boardBtn.onclick = () => { S.board = !S.board; requestFit(); syncControls(); syncBoardBtn(); schedule(); };
 document.getElementById('fitView').onclick = () => { frameCamera(true); };
 document.getElementById('screenshot').onclick = () => { renderer.domElement.toBlob((b) => download(b, 'wallart.png')); track('png'); };
+
+// ---------- Request a print ----------
+// The button only shows when the site has the form set up (functions/api/request.js).
+const reqBtn = document.getElementById('requestPrint');
+const reqDlg = document.getElementById('requestDlg');
+const reqForm = document.getElementById('requestForm');
+const reqMsg = document.getElementById('reqMsg');
+const reqSend = document.getElementById('reqSend');
+let reqSiteKey = null, reqWidget = null, reqToken = null, reqThumbURL = null;
+fetch('/api/request').then((r) => (r.ok ? r.json() : null)).then((c) => {
+  if (c?.enabled && c.siteKey) { reqSiteKey = c.siteKey; reqBtn.hidden = false; }
+}).catch(() => { /* no button then */ });
+
+let turnstileLoading = null;
+function loadTurnstile() {
+  turnstileLoading ||= new Promise((resolve, reject) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+    sc.async = true;
+    sc.onload = () => resolve(window.turnstile);
+    sc.onerror = () => { turnstileLoading = null; reject(new Error('security check could not load')); };
+    document.head.appendChild(sc);
+  });
+  return turnstileLoading;
+}
+function setReqMsg(text, kind) { reqMsg.textContent = text; reqMsg.className = kind || ''; }
+
+reqBtn.onclick = async () => {
+  reqThumbURL = thumbnail();
+  const img = document.getElementById('reqThumb');
+  img.hidden = !reqThumbURL;
+  if (reqThumbURL) img.src = reqThumbURL;
+  const n = Math.max(1, Math.min(6, S.colorCount || 1));
+  const colours = S.palette.slice(0, n).map((c) => `<i style="display:inline-block;width:11px;height:11px;border-radius:3px;vertical-align:-1px;background:${swatchBg(c)}" title="${filamentFor(c)?.name || c}"></i>`).join(' ');
+  document.getElementById('reqSummary').innerHTML = `
+    <b>${S.width} × ${S.height} mm</b><br>
+    ${lastStats.pieces} pieces · about ${fmtGrams(lastStats.grams)}<br>
+    ${colours}${S.board ? ` · ${WOODS[S.wood]?.name || S.wood} board` : ''}
+    ${imageDataURL ? '<br><span class="warn">Your photo is not sent; we will ask you for it.</span>' : ''}`;
+  setReqMsg('');
+  reqSend.disabled = false;
+  reqDlg.showModal();
+  try {
+    const ts = await loadTurnstile();
+    if (reqWidget === null) {
+      reqWidget = ts.render('#turnstile', {
+        sitekey: reqSiteKey, action: 'print-request', appearance: 'interaction-only',
+        callback: (t) => { reqToken = t; },
+        'expired-callback': () => { reqToken = null; },
+        'error-callback': () => { reqToken = null; },
+      });
+    } else { ts.reset(reqWidget); reqToken = null; }
+  } catch (e) { setReqMsg('The security check could not load. Please check your connection and try again.', 'err'); }
+};
+document.getElementById('reqCancel').onclick = () => reqDlg.close();
+
+reqForm.onsubmit = async (e) => {
+  e.preventDefault();
+  const f = reqForm.elements;
+  if (!f.name.value.trim()) return setReqMsg('Please enter your name.', 'err');
+  if (!f.email.checkValidity() || !f.email.value.trim()) return setReqMsg('Please enter a valid email address.', 'err');
+  if (!f.consent.checked) return setReqMsg('Please tick the box so we may contact you.', 'err');
+  if (!reqToken) return setReqMsg('Please wait a moment for the security check, then send again.', 'err');
+  reqSend.disabled = true;
+  setReqMsg('Sending…');
+  try {
+    const r = await fetch('/api/request', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: f.name.value, email: f.email.value, place: f.place.value, message: f.message.value,
+        website: f.website.value, consent: true, turnstile: reqToken,
+        pieces: lastStats.pieces, grams: lastStats.grams,
+        settings: { ...S, hasImage: !!imageDataURL }, thumb: reqThumbURL,
+      }),
+    });
+    const out = await r.json().catch(() => ({}));
+    if (!r.ok || !out.ok) throw new Error(out.error || 'Sending failed (' + r.status + ').');
+    setReqMsg('Thank you! Your request is on its way. We will reply by email soon.', 'ok');
+    reqForm.reset();
+    setTimeout(() => { if (reqDlg.open) reqDlg.close(); }, 3500);
+  } catch (err) {
+    setReqMsg(err.message, 'err');
+    reqSend.disabled = false;
+  } finally {
+    // tokens are single-use
+    reqToken = null;
+    try { window.turnstile?.reset(reqWidget); } catch { /* ignore */ }
+  }
+};
 
 // autosave settings for this browser (image excluded)
 setInterval(() => { try { localStorage.setItem('wallart', JSON.stringify(S)); } catch {} }, 2000);

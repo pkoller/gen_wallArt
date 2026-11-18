@@ -31,14 +31,21 @@
     button.del { margin-left: auto; color: #a33; }
     #more { display: block; margin: 0 auto 24px; }
     [hidden] { display: none !important; }
+    .views { display: flex; gap: 4px; }
+    .views a { text-decoration: none; color: var(--text); border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 4px 12px; }
+    .views a.on { background: var(--text); color: #fff; border-color: var(--text); }
+    .contact a { color: var(--accent); word-break: break-all; }
+    .msg { white-space: pre-wrap; background: var(--bg); border-radius: 6px; padding: 6px 8px; max-height: 120px; overflow: auto; }
+    .tag.warn { background: #fff1e0; color: #a55a00; }
     #msg { padding: 0 16px 16px; color: var(--muted); }
   </style>
 </head>
 <body>
   <header>
     <h1>Export Gallery</h1>
+    <nav class="views"><a href="#exports" id="vExports">Exports</a><a href="#requests" id="vRequests">Print requests</a></nav>
     <div class="totals" id="totals"></div>
-    <label>Show <select id="filter">
+    <label id="filterBox">Show <select id="filter">
       <option value="">all exports</option>
       <option value="kit">print kits</option>
       <option value="save">saved JSON</option>

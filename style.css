@@ -53,6 +53,30 @@ button, .btn {
 }
 button:hover, .btn:hover { border-color: #bbb; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.cta { background: #d9480f; border-color: #d9480f; color: #fff; font-weight: 600; }
+button.cta:hover { background: #bf3f0c; border-color: #bf3f0c; }
+button.cta:disabled { opacity: .6; cursor: wait; }
+button[hidden] { display: none; }
+
+/* Request a print */
+#requestDlg { width: min(460px, calc(100vw - 32px)); max-height: calc(100vh - 32px); border: none; border-radius: 12px; padding: 20px; box-shadow: 0 10px 40px rgba(0,0,0,.25); color: var(--text); background: var(--panel); }
+#requestDlg::backdrop { background: rgba(20, 18, 15, .45); }
+#requestDlg h2 { margin: 0 0 4px; font-size: 18px; }
+#requestDlg p { margin: 0 0 12px; }
+#requestForm { display: flex; flex-direction: column; gap: 10px; }
+#requestForm label { display: flex; flex-direction: column; gap: 3px; font-weight: 500; }
+#requestForm input:not([type=checkbox]), #requestForm textarea { font: inherit; font-weight: 400; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; resize: vertical; }
+#requestForm label.check { flex-direction: row; align-items: flex-start; gap: 8px; font-weight: 400; font-size: 12px; color: #444; }
+#requestForm label.check input { margin-top: 2px; }
+#requestForm .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.req-design { display: flex; gap: 12px; align-items: center; background: var(--bg); border-radius: 8px; padding: 8px; }
+.req-design img { width: 120px; height: 90px; object-fit: cover; border-radius: 6px; background: #ddd; }
+.req-design img[hidden] { display: none; }
+#reqSummary { font-size: 12px; line-height: 1.5; }
+#reqMsg { min-height: 1em; margin: 0; }
+#reqMsg.err { color: #b42318; }
+#reqMsg.ok { color: #1f7a3f; font-weight: 600; }
+.dlg-btns { display: flex; justify-content: flex-end; gap: 8px; }
 main { flex: 1; position: relative; display: flex; flex-direction: column; min-width: 0; }
 .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
 .tabs button.active { background: var(--text); color: #fff; border-color: var(--text); }
