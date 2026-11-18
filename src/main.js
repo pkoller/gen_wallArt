@@ -859,17 +859,33 @@ function download(blob, name) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
+// Anonymous export counter (functions/api/export.js): which button and the
+// design settings, never the uploaded image, nothing about the person.
+// Not sent while developing locally.
+function track(action) {
+  if (/^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|)$/.test(location.hostname)) return;
+  try {
+    const body = JSON.stringify({ action, pieces: layout?.pieces?.length, settings: { ...S, hasImage: !!imageDataURL } });
+    navigator.sendBeacon('/api/export', new Blob([body], { type: 'application/json' }));
+  } catch { /* counting must never break an export */ }
+}
+
 const busy = document.getElementById('busy');
 document.getElementById('exportKit').onclick = async () => {
   busy.hidden = false;
   try {
     const blob = await buildKit(Wasm, S, layout, tiles, (m) => { busy.textContent = 'Building print kit: ' + m + '…'; });
     download(blob, `wallart_${S.width}x${S.height}_${layout.pieces.length}pcs.zip`);
+    track('kit');
   } catch (e) { alert(e.message); console.error(e); }
   busy.hidden = true;
 };
-document.getElementById('exportMap').onclick = () => download(new Blob([assemblySVG(S, layout, tiles)], { type: 'image/svg+xml' }), 'assembly_map.svg');
+document.getElementById('exportMap').onclick = () => {
+  download(new Blob([assemblySVG(S, layout, tiles)], { type: 'image/svg+xml' }), 'assembly_map.svg');
+  track('map');
+};
 document.getElementById('saveProject').onclick = () => {
+  track('save');
   const data = { ...S, image: imageDataURL };
   download(new Blob([JSON.stringify(data)], { type: 'application/json' }), 'wallart_project.json');
 };
@@ -890,7 +906,7 @@ function syncBoardBtn() { boardBtn.classList.toggle('active', !!S.board); humanB
 humanBtn.onclick = () => { S.human = !S.human; requestFit(); syncControls(); syncBoardBtn(); schedule(); };
 boardBtn.onclick = () => { S.board = !S.board; requestFit(); syncControls(); syncBoardBtn(); schedule(); };
 document.getElementById('fitView').onclick = () => { frameCamera(true); };
-document.getElementById('screenshot').onclick = () => renderer.domElement.toBlob((b) => download(b, 'wallart.png'));
+document.getElementById('screenshot').onclick = () => { renderer.domElement.toBlob((b) => download(b, 'wallart.png')); track('png'); };
 
 // autosave settings for this browser (image excluded)
 setInterval(() => { try { localStorage.setItem('wallart', JSON.stringify(S)); } catch {} }, 2000);

@@ -59,6 +59,41 @@ npx wrangler pages deploy . --project-name wall-art-generator
 Libraries load from CDNs at runtime: three.js 0.160 and manifold-3d 2.5.1
 (jsDelivr), JSZip 3.10.1 (cdnjs). The page needs internet access for them.
 
+## Usage statistics
+
+**Visitors:** in the Cloudflare dashboard open the Pages project → Metrics →
+Web Analytics and enable it. Cookieless, no code needed.
+
+**Exports:** every Download print kit, Save, PNG and Assembly map click sends
+the design settings to `functions/api/export.js` (a Pages Function), which
+stores them in a D1 database. Stored per export: time, button, piece count and
+the settings JSON (with `hasImage` instead of the image). No IP, user agent or
+cookie. Nothing is sent from `localhost`. Until a database is bound, the
+endpoint answers 503 and the app carries on as normal.
+
+One-time setup:
+
+1. Workers & Pages → D1 SQL database → Create, name it `wallart`.
+2. Pages project → Settings → Bindings → Add → D1 database: variable name
+   `DB`, database `wallart`. Do it for Production (and Preview if you like).
+3. Redeploy (Deployments → … → Retry deployment, or push a commit).
+
+The `exports` table is created on the first export. Query it in the D1
+console:
+
+```sql
+-- exports per button
+SELECT action, COUNT(*) FROM exports GROUP BY action;
+-- per day
+SELECT date(ts) AS day, COUNT(*) FROM exports GROUP BY day ORDER BY day DESC;
+-- most used shapes and sizes
+SELECT json_extract(settings, '$.shape') AS shape, json_extract(settings, '$.width') AS w,
+       json_extract(settings, '$.height') AS h, COUNT(*) AS n
+FROM exports GROUP BY shape, w, h ORDER BY n DESC LIMIT 20;
+-- the latest designs (copy a settings value into a .json file and Load it)
+SELECT ts, action, pieces, settings FROM exports ORDER BY id DESC LIMIT 20;
+```
+
 ## Project layout
 
 | Path | What it does |
@@ -74,6 +109,7 @@ Libraries load from CDNs at runtime: three.js 0.160 and manifold-3d 2.5.1
 | `src/board.js`, `src/template.js` | Wooden board preview and its cutting template |
 | `src/human.js` | Scale figure |
 | `serve.mjs` | Tiny local static server |
+| `functions/api/export.js` | Cloudflare Pages Function: anonymous export counter (D1) |
 | `PLAN.md` | Design notes and iteration history |
 
 ## Status
