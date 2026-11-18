@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { DEFAULTS, buildLayout, shapeOutline } from './layout.js';
+import { DEFAULTS, buildLayout, shapeOutline, OVERHANG_ERROR } from './layout.js';
 import { HEIGHT_PATTERNS, DIRECTION_PATTERNS, COLOR_MODES, TWIST_PATTERNS, createImageSampler } from './fields.js';
 import { pieceMesh } from './geometry.js';
 import { BLADE_SHAPES, BASE_SHAPES, DEFAULT_CUSTOM, bladeOutline, rawBladeOutline } from './shapes.js';
@@ -817,6 +817,17 @@ function schedule() {
 }
 
 const statsEl = document.getElementById('statsBody');
+// Overhang warning, shown first in the details box (and flagged on the
+// Details button when the box is closed)
+function overhangWarning(L) {
+  const list = L.overhangs || [];
+  document.getElementById('statsOpen').classList.toggle('alert', list.length > 0);
+  document.getElementById('statsOpen').classList.toggle('alert-err', L.overhangWorst > OVERHANG_ERROR);
+  if (!list.length) return '';
+  const err = L.overhangWorst > OVERHANG_ERROR;
+  const nums = list.slice(0, 8).map((o) => o.n).join(', ') + (list.length > 8 ? ', …' : '');
+  return `<div class="overhang ${err ? 'err' : 'warn'}" role="alert"><b>${err ? '⛔ Strong overhangs' : '⚠ Overhangs'}:</b> ${list.length} piece${list.length > 1 ? 's' : ''} lean out more than 45° (worst ${L.overhangWorst.toFixed(1)} mm too far: piece ${nums}). ${err ? 'They will not print cleanly without supports.' : 'They may need supports.'} Less lean, twist, sag or concavity, or more height, fixes it.</div>`;
+}
 // The details box can be closed; on phones it starts closed.
 {
   let hidden = window.matchMedia('(max-width: 760px)').matches;
@@ -857,6 +868,7 @@ function regenerate() {
   const shallow = S.mount && S.clickMount ? layout.pieces.filter((p) => socketTooShallow(S, p)).length : 0;
   const counts = Array.from({ length: S.colorCount }, (_, c) => layout.pieces.filter((p) => p.color === c).length);
   statsEl.innerHTML = `
+    ${overhangWarning(layout)}
     <div><b>${layout.pieces.length}</b> pieces</div>
     <div><b>${plates.length}</b> plates</div>
     <div><b>${fmtGrams(est.grams)}</b> ${(MATERIALS[S.material] || MATERIALS.pla).name} · ${est.metres.toFixed(0)} m</div>
@@ -867,7 +879,6 @@ function regenerate() {
     ${layout.shortened ? `<div class="warn">${layout.shortened} blades shortened so nothing touches</div>` : ''}
     ${layout.untwisted ? `<div class="warn">${layout.untwisted} twists reduced so nothing touches</div>` : ''}
     ${layout.sagReduced ? `<div class="warn">${layout.sagReduced} blades sag less so they print and nothing touches</div>` : ''}
-    ${layout.steepTwist ? `<div class="warn">${layout.steepTwist} pieces twist steeper than ~45°: may need supports (raise height or twist less)</div>` : ''}
     ${shallow ? `<div class="warn">${shallow} thin pieces get a small boss behind the click socket (raise min height to avoid)</div>` : ''}
     ${S.mount && !Wasm ? '<div class="warn">Solid modelling library did not load: tiles and back numbers are off</div>' : ''}
     <div class="muted">${ms.toFixed(0)} ms</div>`;

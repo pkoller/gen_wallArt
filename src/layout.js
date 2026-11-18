@@ -189,6 +189,8 @@ export function profile(s, t) {
 // How far the front edge may move outwards over the blade's height h (mm):
 // at every level t its outward shift D*t must stay below the height there + slack.
 const OVERHANG_SLACK = 1.5;
+export const OVERHANG_WARN = 0.5;  // mm past 45 degrees (+ slack): may need supports
+export const OVERHANG_ERROR = 3;   // mm: will not print cleanly without supports
 export function maxFrontShift(s, h) {
   let best = Infinity;
   for (let k = 1; k <= 40; k++) {
@@ -302,6 +304,30 @@ function overhangExcess(s, p) {
   }
   return worst;
 }
+// Printability check for every finished piece: at 12 heights, how far the
+// blade's outline reaches out past its footprint in each of 12 directions,
+// against what a 45 degree wall (plus the slack a printer bridges) allows.
+// Catches lean, twist, sag, bulging sides and free edge blades alike.
+// Returns the worst excess in mm (<= 0: prints without supports).
+export function overhangCheck(s, p) {
+  const LEVELS = 12, DIRS = 12;
+  const dirs = [];
+  for (let k = 0; k < DIRS; k++) { const a = (k / DIRS) * Math.PI * 2; dirs.push([Math.cos(a), Math.sin(a)]); }
+  const e0 = dirs.map(([ux, uy]) => Math.max(...p.foot.map(([fx, fy]) => fx * ux + fy * uy)));
+  let worst = -Infinity;
+  for (let i = 1; i <= LEVELS; i++) {
+    const t = i / LEVELS;
+    const pts = p.foot.map(([fx, fy]) => loftPoint(s, p, t, fx, fy));
+    const allowed = profile(s, t) * p.h + OVERHANG_SLACK;
+    dirs.forEach(([ux, uy], k) => {
+      let e = -Infinity;
+      for (const [lx, ly] of pts) e = Math.max(e, lx * ux + ly * uy);
+      worst = Math.max(worst, e - e0[k] - allowed);
+    });
+  }
+  return worst;
+}
+
 // Sag a piece no more than it can be printed without supports. A blade whose
 // lean or twist already overhangs is only kept from getting worse.
 function fitSag(s, p) {
@@ -498,6 +524,9 @@ export function buildLayout(s, image) {
   // a strong twist on a short blade makes its sides overhang more than ~45 degrees
   // (the outline shrinks towards the tip, so a corner travels about rmax * twist * (1 + tipCut) / 2 sideways)
   for (const p of pieces) p.steepTwist = (Math.abs(p.twist) * p.rmax * (1 + s.tipCut)) / 2 > 1.2 * p.h;
+  // final printability check (after every adjustment above)
+  for (const p of pieces) p.overhang = overhangCheck(s, p);
+  const over = pieces.filter((p) => p.overhang > OVERHANG_WARN).sort((a, b) => b.overhang - a.overhang);
   return {
     pieces,
     R,
@@ -509,5 +538,8 @@ export function buildLayout(s, image) {
     shortened: pieces.filter((p) => p.shortened).length,
     untwisted: pieces.filter((p) => p.untwisted).length,
     steepTwist: pieces.filter((p) => p.steepTwist).length,
+    // pieces that overhang more than 45 degrees, worst first: { n, mm }
+    overhangs: over.map((p) => ({ n: p.n, mm: p.overhang })),
+    overhangWorst: over.length ? over[0].overhang : 0,
   };
 }
