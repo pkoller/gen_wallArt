@@ -34,6 +34,7 @@ const PALETTES = {
 };
 
 const PRESETS = {
+  'Mountain landscape': { width: 650, height: 350, grid: 'hat', cell: 25, gap: 0.5, minHeight: 2, maxHeight: 38, heightPattern: 'noise', heightFreq: 1.25, heightInvert: true, centerX: -0.95, bladeWidth: 0.65, tipCut: 0.04, concavity: 0.7, dirPattern: 'downhill', reach: 1.1, colorCount: 4, colorFreq: 2.5, palette: ['#203a35', '#527166', '#a4b39b', '#eee9d9', '#171717', '#ffffff'], seed: 42, tileThickness: 3, tileColor: '#ababab', board: true, boardThickness: 6, boardMargin: 30, wood: 'pine' },
   'Greenwall': { shape: 'oval', width: 800, height: 500, cell: 35, gap: 0.5, edgeCut: 14, minHeight: 5, maxHeight: 25, heightFreq: 2.5, tipCut: 0.04, concavity: 0.75, dirPattern: 'radial', reach: 1.2, colorMode: 'rings', colorCount: 2, colorFreq: 2.5, palette: ['#03494a', '#0f7173', '#f05d5e', '#f9a387', '#fde8d7', '#272932'], tileThickness: 3, tileColor: '#ababab', board: true, boardThickness: 6, boardMargin: 30, wood: 'pine' },
   'Venom': { shape: 'oval', width: 500, height: 650, gap: 0.5, minHeight: 30, maxHeight: 100, heightPattern: 'noise', heightFreq: 1.35, bladeWidth: 1, tipCut: 0.015, concavity: 2.05, gravity: 0.6, dirPattern: 'flow', dirAngle: 270, dirFreq: 0.65, reach: 1.35, colorFreq: 2.5, palette: ['#101014', '#101116', '#2f2f3d', '#050507', '#050507', '#050507'], seed: 19, tileThickness: 3, tileColor: '#050505', boardThickness: 6, boardMargin: 30, wood: 'pine' },
   'Star burst': { bladeShape: 'base', bladeSize: 1, shape: 'hexagon', width: 520, height: 450, heightPattern: 'spiral', heightFreq: 0.6, dirPattern: 'swirl', dirTwist: 1.5, colorMode: 'direction', colorCount: 2, palette: ['#1d3fbf', '#f2f0ea', '#e2462c', '#f2b31c', '#1f8a6e', '#232323'], reach: 1.4, bladeWidth: 0.6, minHeight: 4, maxHeight: 34 },
@@ -1115,8 +1116,8 @@ reqForm.onsubmit = async (e) => {
 
 // autosave settings for this browser (image excluded)
 setInterval(() => { try { localStorage.setItem('wallart', JSON.stringify(S)); } catch {} }, 2000);
-// First visit: start from the Greenwall preset. Later visits: the autosaved design.
-const START_PRESET = 'Greenwall';
+// First visit: start from the Mountain landscape preset. Later visits: the autosaved design.
+const START_PRESET = 'Mountain landscape';
 let saved = null;
 try { saved = JSON.parse(localStorage.getItem('wallart') || 'null'); } catch {}
 S = saved ? { ...S, ...saved } : { ...structuredClone(DEFAULTS), ...structuredClone(PRESETS[START_PRESET]) };
