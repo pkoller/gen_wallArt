@@ -94,6 +94,7 @@ function summary(s, pieces, grams) {
     pieces: `${pieces ?? '?'} pieces${s.cell ? ` (${s.grid} grid, ${s.cell} mm)` : ''}${grams ? `, about ${grams} g` : ''}`,
     colours: (s.palette || []).slice(0, n).map((c) => colourLabel(c)),
     board: s.board ? `${s.wood} board, ${s.boardThickness} mm` : 'no board',
+    price: typeof s.priceEstimate === 'string' ? s.priceEstimate.slice(0, 40) : '–', // what the customer saw
   };
 }
 
@@ -111,7 +112,7 @@ async function sendWeb3Forms(env, fetcher, r) {
       from_name: 'Wall Art Generator',
       replyto: r.email,
       Name: r.name, Email: r.email, Location: r.place || '–',
-      Size: sm.size, Pieces: sm.pieces, Colours: sm.colours.join(', '), Board: sm.board,
+      Size: sm.size, Pieces: sm.pieces, Colours: sm.colours.join(', '), Board: sm.board, 'Price shown': sm.price,
       Message: r.message || '–',
       Gallery: `${SITE}/gallery/#requests`,
     }),
@@ -125,7 +126,7 @@ async function sendMail(env, fetcher, r) {
   const subject = `Print request #${r.id}: ${r.s.width} × ${r.s.height} mm, ${r.pieces ?? '?'} pieces, from ${r.name}`.slice(0, 200);
   const rows = [
     ['Name', r.name], ['Email', r.email], ['Location', r.place || '–'],
-    ['Size', sm.size], ['Pieces', sm.pieces], ['Colours', sm.colours.join(', ')], ['Board', sm.board],
+    ['Size', sm.size], ['Pieces', sm.pieces], ['Colours', sm.colours.join(', ')], ['Board', sm.board], ['Price shown', sm.price],
   ];
   const html = `<div style="font:14px/1.5 system-ui,sans-serif;color:#1c1c1c">
     <h2 style="margin:0 0 12px">New print request #${r.id}</h2>

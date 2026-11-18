@@ -97,7 +97,7 @@ function requestCard(it) {
       <div class="contact"><a href="mailto:${esc(it.email)}?subject=${subject}">${esc(it.email)}</a>${it.place ? ` · ${esc(it.place)}` : ''}</div>
       ${it.message ? `<div class="msg">${esc(it.message)}</div>` : ''}
       <div class="row"><span>${esc(s.width)} × ${esc(s.height)} mm · ${esc(s.shape)}</span><span class="muted">#${it.id}</span></div>
-      <div class="row muted"><span>${it.pieces ?? '?'} pieces${it.grams ? ` · ${it.grams} g` : ''}${s.hasImage ? ' · photo relief' : ''}</span></div>
+      <div class="row muted"><span>${it.pieces ?? '?'} pieces${it.grams ? ` · ${it.grams} g` : ''}${s.hasImage ? ' · photo relief' : ''}</span>${s.priceEstimate ? `<span>${esc(s.priceEstimate)}</span>` : ''}</div>
       <div class="row"><span class="sw">${swatches(s)}</span><span class="muted">${esc(when(it.ts))}</span></div>
     </div>${buttons}`;
   designButtons(el, s, `request_${it.id}`, { label: `print request #${it.id} from ${it.name}`, query: 'request=' + it.id });

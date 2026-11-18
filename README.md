@@ -122,7 +122,8 @@ One-time setup:
 
 ## Print requests
 
-The orange **Request a print** button (top right) opens a form: name, email,
+The orange **Request this print** button (bottom right of the 3D view, with an
+estimated price range from `src/pricing.js`) opens a form: name, email,
 city/country, message and a consent tick box, plus the current design with a
 preview picture. `functions/api/request.js` stores the request in D1 (table
 `requests`) and emails it to you. The email has the design attached
@@ -191,6 +192,7 @@ privacy notice (Datenschutzerklärung) and, if it is commercial, an imprint.
 | `functions/api/export.js` | Cloudflare Pages Function: anonymous export counter (D1) |
 | `functions/api/exports.js`, `server/` | Owner-only gallery data, Access token check, table setup |
 | `functions/api/request.js` | Print request form: Turnstile check, daily caps, email (Resend or Web3Forms) |
+| `src/pricing.js` | Estimated price shown next to the button: all rates in one place |
 | `gallery/` | Owner's gallery of exported designs |
 | `src/filename.js` | Suggested file names for Save (colours, pieces, panel shape) |
 | `PLAN.md` | Design notes and iteration history |

@@ -39,12 +39,17 @@
         <button id="screenshot">PNG</button>
         <button id="exportMap">Assembly map</button>
         <button id="exportKit" class="primary">Download print kit</button>
-        <button id="requestPrint" class="cta" hidden title="Have this design printed and delivered">Request a print</button>
       </div>
     </div>
     <div id="view"></div>
     <div id="map" hidden></div>
     <div id="stats"></div>
+    <div id="cta" hidden>
+      <div class="price" title="Rough estimate incl. printing, materials, assembly and shipping. You get an exact quote by email.">
+        <span>Estimated price</span><b id="priceRange">–</b><small>incl. shipping</small>
+      </div>
+      <button id="requestPrint" class="cta big" title="Have this design printed and delivered">Request this print</button>
+    </div>
     <div id="busy" hidden>Building print kit…</div>
   </main>
   <dialog id="requestDlg" aria-labelledby="reqTitle">

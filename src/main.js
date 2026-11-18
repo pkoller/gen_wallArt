@@ -11,6 +11,7 @@ import { BOARD_SHAPES, WOODS, boardMesh, boardContent } from './board.js';
 import { humanFigure } from './human.js';
 import { FILAMENTS, filamentFor } from './filaments.js';
 import { suggestFileName, cleanFileName } from './filename.js';
+import { estimatePrice, formatPrice } from './pricing.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 // Curated palettes, ordered dark -> light so "By height" reads as depth.
@@ -804,6 +805,7 @@ function schedule() {
 
 const statsEl = document.getElementById('stats');
 let lastStats = { pieces: 0, plates: 0, grams: 0 };
+let lastPrice = null;
 const fmtGrams = (g) => (g >= 1000 ? (g / 1000).toFixed(2) + ' kg' : g.toFixed(0) + ' g');
 function regenerate() {
   if (S.maxHeight < S.minHeight) S.maxHeight = S.minHeight;
@@ -828,6 +830,8 @@ function regenerate() {
   try { plates = packPlates(S, layout); } catch (e) { /* too big */ }
   const est = estimate(S, layout, tiles ? tiles.sections : null, tiles ? tiles.holes : null);
   lastStats = { pieces: layout.pieces.length, plates: plates.length, grams: est.grams };
+  lastPrice = estimatePrice(S, lastStats);
+  document.getElementById('priceRange').textContent = `${formatPrice(lastPrice.low)} – ${formatPrice(lastPrice.high)}`;
   const shallow = S.mount && S.clickMount ? layout.pieces.filter((p) => socketTooShallow(S, p)).length : 0;
   const counts = Array.from({ length: S.colorCount }, (_, c) => layout.pieces.filter((p) => p.color === c).length);
   statsEl.innerHTML = `
@@ -965,7 +969,11 @@ const reqMsg = document.getElementById('reqMsg');
 const reqSend = document.getElementById('reqSend');
 let reqSiteKey = null, reqWidget = null, reqToken = null, reqThumbURL = null;
 fetch('/api/request').then((r) => (r.ok ? r.json() : null)).then((c) => {
-  if (c?.enabled && c.siteKey) { reqSiteKey = c.siteKey; reqBtn.hidden = false; }
+  if (c?.enabled && c.siteKey) {
+    reqSiteKey = c.siteKey;
+    document.getElementById('cta').hidden = false;
+    document.body.classList.add('has-cta');
+  }
 }).catch(() => { /* no button then */ });
 
 let turnstileLoading = null;
@@ -993,6 +1001,7 @@ reqBtn.onclick = async () => {
     <b>${S.width} × ${S.height} mm</b><br>
     ${lastStats.pieces} pieces · about ${fmtGrams(lastStats.grams)}<br>
     ${colours}${S.board ? ` · ${WOODS[S.wood]?.name || S.wood} board` : ''}
+    ${lastPrice ? `<br>Estimated <b>${formatPrice(lastPrice.low)} – ${formatPrice(lastPrice.high)}</b> incl. shipping` : ''}
     ${imageDataURL ? '<br><span class="warn">Your photo is not sent; we will ask you for it.</span>' : ''}`;
   setReqMsg('');
   reqSend.disabled = false;
@@ -1027,7 +1036,8 @@ reqForm.onsubmit = async (e) => {
         name: f.name.value, email: f.email.value, place: f.place.value, message: f.message.value,
         website: f.website.value, consent: true, turnstile: reqToken,
         pieces: lastStats.pieces, grams: lastStats.grams,
-        settings: { ...S, hasImage: !!imageDataURL }, thumb: reqThumbURL,
+        settings: { ...S, hasImage: !!imageDataURL, priceEstimate: lastPrice ? `${formatPrice(lastPrice.low)} – ${formatPrice(lastPrice.high)}` : undefined },
+        thumb: reqThumbURL,
       }),
     });
     const out = await r.json().catch(() => ({}));
@@ -1056,7 +1066,7 @@ S = saved ? { ...S, ...saved } : { ...structuredClone(DEFAULTS), ...structuredCl
 try {
   const open = JSON.parse(localStorage.getItem('wallart-open') || 'null');
   localStorage.removeItem('wallart-open');
-  if (open && typeof open === 'object') { delete open.hasImage; delete open.fileName; S ={ ...structuredClone(DEFAULTS), ...open }; }
+  if (open && typeof open === 'object') { delete open.hasImage; delete open.fileName; delete open.priceEstimate; S ={ ...structuredClone(DEFAULTS), ...open }; }
 } catch {}
 
 buildControls();
