@@ -10,6 +10,7 @@ import { planTiles, tileSections, tileHoles, tileSolid } from './tiles.js';
 import { BOARD_SHAPES, WOODS, boardMesh, boardContent } from './board.js';
 import { humanFigure } from './human.js';
 import { FILAMENTS, filamentFor } from './filaments.js';
+import { suggestFileName, cleanFileName } from './filename.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 // Curated palettes, ordered dark -> light so "By height" reads as depth.
@@ -649,6 +650,7 @@ function addHuman(half, T) {
   const z = 300;                                     // standing a little in front of the wall
   for (const m of humanFigure(H, undefined, undefined, isVenom() ? 'venom' : null)) {
     m.position.x += x; m.position.y += floorY; m.position.z += z;
+    m.userData.human = true;
     group.add(m);
   }
   floor.visible = true;
@@ -862,12 +864,46 @@ function download(blob, name) {
 // Anonymous export counter (functions/api/export.js): which button and the
 // design settings, never the uploaded image, nothing about the person.
 // Not sent while developing locally.
-function track(action) {
+function track(action, extra) {
   if (/^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|)$/.test(location.hostname)) return;
   try {
-    const body = JSON.stringify({ action, pieces: layout?.pieces?.length, settings: { ...S, hasImage: !!imageDataURL } });
+    const body = JSON.stringify({ action, pieces: layout?.pieces?.length, settings: { ...S, ...extra, hasImage: !!imageDataURL }, thumb: imageDataURL ? null : thumbnail() }); // a relief can show the photo: no picture then
     navigator.sendBeacon('/api/export', new Blob([body], { type: 'application/json' }));
   } catch { /* counting must never break an export */ }
+}
+// Small JPEG for the gallery (about 10-30 KB), or null: the art alone, straight
+// on, without the person. Rendered off the visible view in one go, then the
+// normal view is drawn again, so nothing flickers.
+function thumbnail() {
+  const src = renderer.domElement;
+  if (!src.width || !src.height) return null;
+  const W = 400, H = 300;
+  const size = renderer.getSize(new THREE.Vector2()), ratio = renderer.getPixelRatio();
+  const people = group.children.filter((m) => m.userData.human);
+  try {
+    const cam = new THREE.PerspectiveCamera(35, W / H, 1, 20000);
+    const tan = Math.tan((35 * Math.PI) / 360);
+    const d = Math.max(artHalf / tan, artHalf / (tan * (W / H))) * 1.1;
+    cam.position.set(0, -d * 0.08, d);
+    cam.lookAt(0, 0, 0);
+    people.forEach((m) => { m.visible = false; });
+    renderer.setPixelRatio(1);
+    renderer.setSize(W, H, false);
+    renderer.render(scene, cam);
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    c.getContext('2d').drawImage(src, 0, 0, W, H);
+    for (const q of [0.72, 0.5]) {
+      const url = c.toDataURL('image/jpeg', q);
+      if (url.length <= 45000) return url;
+    }
+  } catch { /* no thumbnail then */ } finally {
+    people.forEach((m) => { m.visible = true; });
+    renderer.setPixelRatio(ratio);
+    renderer.setSize(size.x, size.y, false);
+    renderer.render(scene, camera);
+  }
+  return null;
 }
 
 const busy = document.getElementById('busy');
@@ -885,9 +921,19 @@ document.getElementById('exportMap').onclick = () => {
   track('map');
 };
 document.getElementById('saveProject').onclick = () => {
-  track('save');
+  // a name is required; suggest one from the design
+  let name = suggestFileName(S);
+  for (;;) {
+    const typed = prompt('File name for this design:', name);
+    if (typed === null) return; // cancelled: nothing saved
+    name = cleanFileName(typed);
+    if (name) break;
+    name = suggestFileName(S);
+    alert('Please give the file a name.');
+  }
+  track('save', { fileName: name });
   const data = { ...S, image: imageDataURL };
-  download(new Blob([JSON.stringify(data)], { type: 'application/json' }), 'wallart_project.json');
+  download(new Blob([JSON.stringify(data)], { type: 'application/json' }), name + '.json');
 };
 document.getElementById('loadProject').onchange = async (e) => {
   const f = e.target.files[0];
@@ -915,6 +961,12 @@ const START_PRESET = 'Greenwall';
 let saved = null;
 try { saved = JSON.parse(localStorage.getItem('wallart') || 'null'); } catch {}
 S = saved ? { ...S, ...saved } : { ...structuredClone(DEFAULTS), ...structuredClone(PRESETS[START_PRESET]) };
+// Opened from the gallery: show that design once
+try {
+  const open = JSON.parse(localStorage.getItem('wallart-open') || 'null');
+  localStorage.removeItem('wallart-open');
+  if (open && typeof open === 'object') { delete open.hasImage; delete open.fileName; S ={ ...structuredClone(DEFAULTS), ...open }; }
+} catch {}
 
 buildControls();
 try { Wasm = await loadManifold(); } catch (e) { console.warn('manifold-3d failed to load', e); }

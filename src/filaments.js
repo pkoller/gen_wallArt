@@ -3,12 +3,12 @@
 // translucency) and the print kit names it.
 // finish: 'matte' | 'silk' | 'translucent'
 export const FILAMENTS = [
-  { name: 'Transparent orange', hex: '#ff7418', finish: 'translucent' },
-  { name: 'Eryone Silk Gold', hex: '#d9a440', finish: 'silk' },
-  { name: 'Eryone Silk Copper', hex: '#b5643a', finish: 'silk' },
+  { name: 'Transparent orange', short: 'orange', hex: '#ff7418', finish: 'translucent' },
+  { name: 'Eryone Silk Gold', short: 'gold', hex: '#d9a440', finish: 'silk' },
+  { name: 'Eryone Silk Copper', short: 'copper', hex: '#b5643a', finish: 'silk' },
   // coextruded: two colours side by side in one strand (Seide zweifarbig)
-  { name: 'Silk dual blue/red', hex: '#6a3aa0', finish: 'silk', dual: ['#2456d6', '#c8202c'] },
-  { name: 'Silk dual blue/black', hex: '#1c2c5c', finish: 'silk', dual: ['#2456d6', '#141418'] },
+  { name: 'Silk dual blue/red', short: 'blue_red', hex: '#6a3aa0', finish: 'silk', dual: ['#2456d6', '#c8202c'] },
+  { name: 'Silk dual blue/black', short: 'blue_black', hex: '#1c2c5c', finish: 'silk', dual: ['#2456d6', '#141418'] },
 ];
 
 export function filamentFor(hex) {
