@@ -384,7 +384,29 @@ export function tileHoles(W, s, plan, tile, section) {
     if (!holes) return null;
     // keep material around screws and connector pockets
     const keepOut = [];
-    for (const sc of tile.screws) keepOut.push(k(W.CrossSection.circle(s.screwDiameter + 0.3 + rim, 32).translate([sc.x, sc.y])));
+    for (const sc of tile.screws) {
+      keepOut.push(k(W.CrossSection.circle(s.screwDiameter + 0.3 + rim, 32).translate([sc.x, sc.y])));
+      // plus a spoke from the countersink ring straight out to the piece's
+      // outline (the window rim), so the ring always holds on to the outside
+      const p = tile.pieces.find((q) => q.n === sc.piece);
+      if (!p) continue;
+      const outline = (pieceBase(s, p) || p.cell).map(([x, y]) => [x + p.x, y + p.y]);
+      let best = null;
+      for (let i = 0; i < outline.length; i++) {
+        const [ax, ay] = outline[i], [bx, by] = outline[(i + 1) % outline.length];
+        const dx = bx - ax, dy = by - ay;
+        const t = Math.max(0, Math.min(1, ((sc.x - ax) * dx + (sc.y - ay) * dy) / (dx * dx + dy * dy || 1)));
+        const qx = ax + t * dx, qy = ay + t * dy, dd = Math.hypot(qx - sc.x, qy - sc.y);
+        if (!best || dd < best.d) best = { x: qx, y: qy, d: dd };
+      }
+      if (!best || best.d < 1e-6) continue;
+      const ux = (best.x - sc.x) / best.d, uy = (best.y - sc.y) / best.d;
+      const len = best.d + rim, hw = spoke / 2; // reaches into the solid rim
+      keepOut.push(k(new W.CrossSection([[
+        [sc.x - uy * hw, sc.y + ux * hw], [sc.x + uy * hw, sc.y - ux * hw],
+        [sc.x + ux * len + uy * hw, sc.y + uy * len - ux * hw], [sc.x + ux * len - uy * hw, sc.y + uy * len + ux * hw],
+      ]], 'Positive')));
+    }
     for (const c of tile.pockets) keepOut.push(k(new W.CrossSection([place(bowtie(s, 0.15 + rim), c.x, c.y, c.ang)], 'Positive')));
     const kh = plan.keyhole;
     if (kh && kh.tile === tile.n) keepOut.push(k(new W.CrossSection([stadium(kh.x, kh.y, kh.y + KEYHOLE.LEN, KEYHOLE.HEAD_R + rim)], 'Positive')));
