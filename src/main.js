@@ -289,7 +289,7 @@ function buildControls() {
         Object.assign(input, { type: 'range', min: c.min, max: c.max, step: c.step });
         out = document.createElement('input');
         Object.assign(out, { type: 'number', step: 'any', className: 'num' });
-        input.oninput = () => { S[c.k] = Number(input.value); out.value = input.value; schedule(); };
+        input.oninput = () => { S[c.k] = Number(input.value); out.value = input.value; refreshVisibility(); schedule(); };
         // typed numbers may go past the slider's range (only kept above zero where needed)
         out.oninput = () => {
           const v = parseFloat(out.value.replace(',', '.'));
