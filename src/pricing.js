@@ -2,13 +2,13 @@
 // Only a guide for the customer: the real quote goes out by email.
 // All rates are here, change them to match your costs.
 export const PRICING = {
-  currency: '$',
+  currency: '€',
   hourlyRate: 85,         // your working time
   // working time
-  setupMinutes: 45,       // file prep, checks, packing
+  setupMinutes: 60,       // file prep, checks, service, packing
   minutesPerPlate: 10,    // start a plate, clear it, sort the pieces
-  minutesPerPiece: 0.5,   // click a piece onto its tile / board
-  boardMinutes: 30,       // cut, finish and mount the wooden board
+  minutesPerPiece: 0.75,  // click a piece onto its tile / board, check it
+  boardMinutes: 40,       // cut, finish and mount the wooden board
   // printer
   gramsPerHour: 15,       // print speed for these small, detailed pieces
   machinePerHour: 0.8,    // electricity, wear, nozzles
