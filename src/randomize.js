@@ -42,7 +42,6 @@ export const RANDOM_BLOCKS = {
     bladeSize: range(0.8, 1),
     tipCut: range(0, 0.06),
     concavity: chance(0.75) ? range(0, 1.8, 0.05) : range(-0.4, 0, 0.05),
-    gravity: chance(0.2) ? range(0.2, 0.6) : 0,
   }),
   'Twist': () => ({
     twistAngle: chance(0.45) ? (chance(0.5) ? 1 : -1) * range(15, 60, 1) : 0,

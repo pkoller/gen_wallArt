@@ -36,7 +36,7 @@ const PALETTES = {
 const PRESETS = {
   'Mountain landscape': { width: 650, height: 350, grid: 'hat', cell: 25, gap: 0.5, minHeight: 2, maxHeight: 38, heightPattern: 'noise', heightFreq: 1.25, heightInvert: true, centerX: -0.95, bladeWidth: 0.65, tipCut: 0.04, concavity: 0.7, dirPattern: 'downhill', reach: 1.1, colorCount: 4, colorFreq: 2.5, palette: ['#203a35', '#527166', '#a4b39b', '#eee9d9', '#171717', '#ffffff'], seed: 42, tileThickness: 3, tileColor: '#ababab', board: true, boardThickness: 6, boardMargin: 30, wood: 'pine' },
   'Greenwall': { shape: 'oval', width: 800, height: 500, cell: 35, gap: 0.5, edgeCut: 14, minHeight: 5, maxHeight: 25, heightFreq: 2.5, tipCut: 0.04, concavity: 0.75, dirPattern: 'radial', reach: 1.2, colorMode: 'rings', colorCount: 2, colorFreq: 2.5, palette: ['#03494a', '#0f7173', '#f05d5e', '#f9a387', '#fde8d7', '#272932'], tileThickness: 3, tileColor: '#ababab', board: true, boardThickness: 6, boardMargin: 30, wood: 'pine' },
-  'Venom': { shape: 'oval', width: 500, height: 650, gap: 0.5, minHeight: 30, maxHeight: 100, heightPattern: 'noise', heightFreq: 1.35, bladeWidth: 1, tipCut: 0.015, concavity: 2.05, gravity: 0.6, dirPattern: 'flow', dirAngle: 270, dirFreq: 0.65, reach: 1.35, colorFreq: 2.5, palette: ['#101014', '#101116', '#2f2f3d', '#050507', '#050507', '#050507'], seed: 19, tileThickness: 3, tileColor: '#050505', boardThickness: 6, boardMargin: 30, wood: 'pine' },
+  'Venom': { shape: 'oval', width: 500, height: 650, gap: 0.5, minHeight: 30, maxHeight: 100, heightPattern: 'noise', heightFreq: 1.35, bladeWidth: 1, tipCut: 0.015, concavity: 2.05, dirPattern: 'flow', dirAngle: 270, dirFreq: 0.65, reach: 1.35, colorFreq: 2.5, palette: ['#101014', '#101116', '#2f2f3d', '#050507', '#050507', '#050507'], seed: 19, tileThickness: 3, tileColor: '#050505', boardThickness: 6, boardMargin: 30, wood: 'pine' },
   'Ocean flow': { bladeShape: 'base', bladeSize: 1, shape: 'rect', width: 900, height: 450, cell: 50, heightPattern: 'waves', heightFreq: 1.2, heightAngle: 15, dirPattern: 'flow', dirFreq: 1.1, colorMode: 'height', colorCount: 4, palette: ['#0b2545', '#13315c', '#2f6fae', '#e8f1f2', '#1f8a6e', '#232323'], reach: 1.35, bladeWidth: 0.35, minHeight: 4, maxHeight: 30 },
   'Dunes': { bladeShape: 'base', bladeSize: 1, shape: 'arch', width: 450, height: 650, heightPattern: 'noise', heightFreq: 1.4, dirPattern: 'downhill', colorMode: 'height', colorCount: 3, palette: ['#c97b3c', '#e9c58f', '#f6efe3', '#232323', '#1f8a6e', '#1d3fbf'], reach: 1.1, bladeWidth: 0.8, minHeight: 3, maxHeight: 28 },
 };
@@ -79,7 +79,6 @@ const SECTIONS = [
     { k: 'bladeRotate', t: 'range', label: 'Rotation (°)', min: 0, max: 360, step: 1, show: () => S.bladeShape !== 'base' },
     { k: 'tipCut', t: 'range', label: 'Tip cut', min: 0, max: 0.95, step: 0.01 },
     { k: 'concavity', t: 'range', label: 'Concavity', min: -1, max: 3, step: 0.05 },
-    { k: 'gravity', t: 'range', label: 'Gravity (sag)', min: 0, max: 1, step: 0.01 },
   ]],
   ['Twist', [
     { k: 'twistAngle', t: 'range', label: 'Twist (°)', min: -360, max: 360, step: 1 },
@@ -825,7 +824,7 @@ function overhangWarning(L) {
   if (!list.length) return '';
   const err = L.overhangWorst > OVERHANG_ERROR;
   const nums = list.slice(0, 8).map((o) => o.n).join(', ') + (list.length > 8 ? ', …' : '');
-  return `<div class="overhang ${err ? 'err' : 'warn'}" role="alert"><b>${err ? '⛔ Strong overhangs' : '⚠ Overhangs'}:</b> ${list.length} piece${list.length > 1 ? 's' : ''} lean out more than 45° (worst ${L.overhangWorst.toFixed(1)} mm too far: piece ${nums}). ${err ? 'They will not print cleanly without supports.' : 'They may need supports.'} Less lean, twist, sag or concavity, or more height, fixes it.</div>`;
+  return `<div class="overhang ${err ? 'err' : 'warn'}" role="alert"><b>${err ? '⛔ Strong overhangs' : '⚠ Overhangs'}:</b> ${list.length} piece${list.length > 1 ? 's' : ''} lean out more than 45° (worst ${L.overhangWorst.toFixed(1)} mm too far: piece ${nums}). ${err ? 'They will not print cleanly without supports.' : 'They may need supports.'} Less lean, twist or concavity, or more height, fixes it.</div>`;
 }
 // The details box can be closed; on phones it starts closed.
 {
@@ -877,7 +876,6 @@ function regenerate() {
     ${layout.trimmed || layout.dropped ? `<div>${layout.trimmed} edge pieces trimmed${layout.dropped ? `, ${layout.dropped} slivers left out` : ''}</div>` : ''}
     ${layout.shortened ? `<div class="warn">${layout.shortened} blades shortened so nothing touches</div>` : ''}
     ${layout.untwisted ? `<div class="warn">${layout.untwisted} twists reduced so nothing touches</div>` : ''}
-    ${layout.sagReduced ? `<div class="warn">${layout.sagReduced} blades sag less so they print and nothing touches</div>` : ''}
     ${shallow ? `<div class="warn">${shallow} thin pieces get a small boss behind the click socket (raise min height to avoid)</div>` : ''}
     ${S.mount && !Wasm ? '<div class="warn">Solid modelling library did not load: tiles and back numbers are off</div>' : ''}
     <div class="muted">${ms.toFixed(0)} ms</div>`;

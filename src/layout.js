@@ -38,7 +38,6 @@ export const DEFAULTS = {
   bladeWidth: 0.55,     // squash across the lean direction
   tipCut: 0,
   concavity: 0,         // side profile: 0 straight, >0 hollow, <0 bulging
-  gravity: 0,           // blades sag downwards like rubber: tip drop as a share of the height
   twistAngle: 0,        // degrees the blade turns from bottom to top
   twistPattern: 'uniform',
   twistFreq: 1.5,            // 0 = sharp tip, 0.9 = flat top almost as big as the footprint
@@ -200,18 +199,6 @@ export function maxFrontShift(s, h) {
   return best;
 }
 
-// Gravity: the blade bends down the wall like rubber. The drop grows with the
-// square of the height reached (a cantilever's bend), so the base stays put and
-// the tip drops gravity * h. p.sag (0..1) scales it down where it would touch a
-// neighbour, cross the cut or overhang too steeply to print. Lean frame offset.
-export function sagOffset(s, p, t) {
-  const g = (s.gravity || 0) * (p.sag ?? 1);
-  if (!g) return [0, 0];
-  const z = profile(s, t);
-  const d = g * p.h * z * z;
-  return [-Math.sin(p.theta) * d, -Math.cos(p.theta) * d]; // panel "down" in the lean frame
-}
-
 // The loft centre is the cell centre, or on a trimmed edge piece the middle of
 // what is left (p.lc, lean frame), so its blade rises over the piece itself.
 export function loftPoint(s, p, t, bx, by) {
@@ -219,13 +206,11 @@ export function loftPoint(s, p, t, bx, by) {
   const a = p.twist * t, c = Math.cos(a), sn = Math.sin(a);
   const [cx, cy] = p.lc || [0, 0];
   const dx = bx - cx, dy = by - cy;
-  const [gx, gy] = sagOffset(s, p, t);
-  return [cx + t * p.L + gx + sc * (dx * c - dy * sn), cy + gy + sc * (dx * sn + dy * c)];
+  return [cx + t * p.L + sc * (dx * c - dy * sn), cy + sc * (dx * sn + dy * c)];
 }
-export function apexPoint(p, s) {
+export function apexPoint(p) {
   const [cx, cy] = p.lc || [0, 0];
-  const [gx, gy] = s ? sagOffset(s, p, 1) : [0, 0];
-  return [cx + p.L + gx, cy + gy];
+  return [cx + p.L, cy];
 }
 
 export function bladeTopZ(s, q, X, Y) {
@@ -240,9 +225,8 @@ export function bladeTopZ(s, q, X, Y) {
     const t = k / STEPS;
     const sc = 1 - t * (1 - s.tipCut);
     const [qcx, qcy] = q.lc || [0, 0];
-    const [gx, gy] = sagOffset(s, q, t);
-    if (sc < 1e-3) { if (Math.hypot(lx - qcx - t * q.L - gx, ly - qcy - gy) < 0.5) return zb + profile(s, t) * q.h; continue; }
-    const px = (lx - qcx - t * q.L - gx) / sc, py = (ly - qcy - gy) / sc;
+    if (sc < 1e-3) { if (Math.hypot(lx - qcx - t * q.L, ly - qcy) < 0.5) return zb + profile(s, t) * q.h; continue; }
+    const px = (lx - qcx - t * q.L) / sc, py = (ly - qcy) / sc;
     const a = -q.twist * t, c2 = Math.cos(a), s2 = Math.sin(a);
     if (pointInPolygon(qcx + px * c2 - py * s2, qcy + px * s2 + py * c2, foot)) return zb + profile(s, t) * q.h;
   }
@@ -260,18 +244,13 @@ function fitInsideCut(s, p) {
     for (let k = 1; k <= LEVELS; k++) {
       for (const [fx, fy] of p.foot) if (!inPanel(loftPoint(s, p, k / LEVELS, fx, fy))) return false;
     }
-    return inPanel(apexPoint(p, s));
+    return inPanel(apexPoint(p));
   };
   let guard = 0, changed = false;
   while (!inside() && guard++ < 40) {
     changed = true;
     const tw = p.twist; p.twist = 0; const leanOk = inside(); p.twist = tw;
-    if (!tw && p.L <= 0.3 && (p.sag ?? 1) > 0 && s.gravity) {
-      // upright and untwisted but sagging over the cut: sag less
-      p.sag = (p.sag ?? 1) * 0.8;
-      if (p.sag < 0.02) p.sag = 0;
-      p.sagReduced = true;
-    } else if (tw && (leanOk || p.L <= 0.3)) {
+    if (tw && (leanOk || p.L <= 0.3)) {
       p.twist *= 0.8;
       if (Math.abs(p.twist) < 0.01) p.twist = 0;
       p.untwisted = true;
@@ -281,33 +260,14 @@ function fitInsideCut(s, p) {
       p.shortened = true;
     }
   }
-  if (!inside()) { p.L = 0; p.twist = 0; p.sag = 0; changed = true; }
+  if (!inside()) { p.L = 0; p.twist = 0; changed = true; }
   return changed;
 }
 
-// Printability with gravity: every side of the bent blade may overhang at most
-// 45 degrees (plus slack), measured from the base like the lean limit. Returns
-// how far the worst side goes past that (mm, <= 0 is fine).
-function overhangExcess(s, p) {
-  const LEVELS = 24, DIRS = 16;
-  let worst = -Infinity;
-  for (let k = 0; k < DIRS; k++) {
-    const a = (k / DIRS) * Math.PI * 2, ux = Math.cos(a), uy = Math.sin(a);
-    let e0 = -Infinity;
-    for (const [fx, fy] of p.foot) e0 = Math.max(e0, fx * ux + fy * uy);
-    for (let i = 1; i <= LEVELS; i++) {
-      const t = i / LEVELS;
-      let e = -Infinity;
-      for (const [fx, fy] of p.foot) { const [lx, ly] = loftPoint(s, p, t, fx, fy); e = Math.max(e, lx * ux + ly * uy); }
-      worst = Math.max(worst, e - e0 - profile(s, t) * p.h - OVERHANG_SLACK);
-    }
-  }
-  return worst;
-}
 // Printability check for every finished piece: at 12 heights, how far the
 // blade's outline reaches out past its footprint in each of 12 directions,
 // against what a 45 degree wall (plus the slack a printer bridges) allows.
-// Catches lean, twist, sag, bulging sides and free edge blades alike.
+// Catches lean, twist, bulging sides and free edge blades alike.
 // Returns the worst excess in mm (<= 0: prints without supports).
 export function overhangCheck(s, p) {
   const LEVELS = 12, DIRS = 12;
@@ -328,21 +288,6 @@ export function overhangCheck(s, p) {
   return worst;
 }
 
-// Sag a piece no more than it can be printed without supports. A blade whose
-// lean or twist already overhangs is only kept from getting worse.
-function fitSag(s, p) {
-  if (!s.gravity || !(p.sag ?? 1)) return;
-  const sag = p.sag ?? 1;
-  p.sag = 0;
-  const limit = Math.max(0, overhangExcess(s, p)) + 0.01;
-  p.sag = sag;
-  let guard = 0;
-  while (p.sag > 0 && overhangExcess(s, p) > limit && guard++ < 30) {
-    p.sag *= 0.85;
-    if (p.sag < 0.02) p.sag = 0;
-    p.sagReduced = true;
-  }
-}
 
 export function buildLayout(s, image) {
   const fields = createFields(s, image);
@@ -424,7 +369,6 @@ export function buildLayout(s, image) {
       // ...which may overhang its trimmed base more than 45 degrees: those need supports
       if (p.freeBlade) p.overhangsBase = p.L > mFront * (1 - cTop) + maxFrontShift(s, h) + 0.01;
       // with an edge cut, no part of a blade may reach over the cut line
-      if (s.gravity) fitSag(s, p);
       if (rel && !s.edgeBladesFree) { p.rel = rel; fitInsideCut(s, p); }
       p.shortened = p.L < p.Lwant - 1e-6;
       pieces.push(p);
@@ -433,8 +377,7 @@ export function buildLayout(s, image) {
   const R = Math.max(0, ...pieces.map((p) => p.R));
   const setExt = (p) => {
     const lc = p.lc ? Math.hypot(p.lc[0], p.lc[1]) : 0;
-    const drop = (s.gravity || 0) * (p.sag ?? 1) * p.h;
-    p.extR = Math.max(p.rmax + drop, lc + p.L + drop + cTop * p.rmax);
+    p.extR = Math.max(p.rmax, lc + p.L + cTop * p.rmax);
   };
   pieces.forEach(setExt);
 
@@ -463,7 +406,7 @@ export function buildLayout(s, image) {
   const zb = baseThickness(s);
   const T_STEPS = 6;
   function collides(p) {
-    if (p.L <= 1e-6 && !p.twist && !(s.gravity && (p.sag ?? 1))) return false; // stays over its own footprint
+    if (p.L <= 1e-6 && !p.twist) return false; // stays over its own footprint
     const foot = p.foot;
     const step = Math.max(1, Math.floor(foot.length / 12));
     const cs = Math.cos(p.theta), sn = Math.sin(p.theta);
@@ -494,12 +437,6 @@ export function buildLayout(s, image) {
           if (p.L < 0.3) p.L = 0;
           setExt(p);
           p.shortened = true;
-        } else if (!p.twist) {
-          // upright and untwisted, but its sag reaches a neighbour: sag less
-          p.sag = (p.sag ?? 1) * 0.75;
-          if (p.sag < 0.02) p.sag = 0;
-          p.sagReduced = true;
-          setExt(p);
         } else {
           // upright but its twisting corners still reach a neighbour: twist less
           p.twist *= 0.75;
@@ -518,8 +455,6 @@ export function buildLayout(s, image) {
 
   // the no-touch pass may have changed lean or twist: re-check the cut line
   for (const p of pieces) if (p.rel && fitInsideCut(s, p)) setExt(p);
-  // ...and, with less lean, whether the sag still prints
-  if (s.gravity) for (const p of pieces) { fitSag(s, p); setExt(p); }
 
   // a strong twist on a short blade makes its sides overhang more than ~45 degrees
   // (the outline shrinks towards the tip, so a corner travels about rmax * twist * (1 + tipCut) / 2 sideways)
@@ -534,7 +469,6 @@ export function buildLayout(s, image) {
     trimmed,
     dropped,
     freeBlades: pieces.filter((p) => p.overhangsBase).length,
-    sagReduced: pieces.filter((p) => p.sagReduced).length,
     shortened: pieces.filter((p) => p.shortened).length,
     untwisted: pieces.filter((p) => p.untwisted).length,
     steepTwist: pieces.filter((p) => p.steepTwist).length,
