@@ -12,6 +12,7 @@ import { humanFigure } from './human.js';
 import { FILAMENTS, filamentFor } from './filaments.js';
 import { suggestFileName, cleanFileName } from './filename.js';
 import { estimatePrice, formatPrice } from './pricing.js';
+import { randomLook } from './randomize.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 // Curated palettes, ordered dark -> light so "By height" reads as depth.
@@ -803,7 +804,16 @@ function schedule() {
   requestAnimationFrame(() => { pending = false; regenerate(); });
 }
 
-const statsEl = document.getElementById('stats');
+const statsEl = document.getElementById('statsBody');
+// The details box can be closed; on phones it starts closed.
+{
+  let hidden = window.matchMedia('(max-width: 760px)').matches;
+  try { const v = localStorage.getItem('wallart-stats'); if (v) hidden = v === 'hidden'; } catch { /* default */ }
+  const set = (h) => { document.body.classList.toggle('stats-hidden', h); try { localStorage.setItem('wallart-stats', h ? 'hidden' : 'shown'); } catch { /* ignore */ } };
+  document.body.classList.toggle('stats-hidden', hidden);
+  document.getElementById('statsClose').onclick = () => set(true);
+  document.getElementById('statsOpen').onclick = () => set(false);
+}
 let lastStats = { pieces: 0, plates: 0, grams: 0 };
 let lastPrice = null;
 const fmtGrams = (g) => (g >= 1000 ? (g / 1000).toFixed(2) + ' kg' : g.toFixed(0) + ' g');
@@ -958,6 +968,12 @@ function syncBoardBtn() { boardBtn.classList.toggle('active', !!S.board); humanB
 humanBtn.onclick = () => { S.human = !S.human; requestFit(); syncControls(); syncBoardBtn(); schedule(); };
 boardBtn.onclick = () => { S.board = !S.board; requestFit(); syncControls(); syncBoardBtn(); schedule(); };
 document.getElementById('fitView').onclick = () => { frameCamera(true); };
+document.getElementById('randomize').onclick = () => {
+  // a photo-driven design has no photo to use any more after this
+  if (S.heightPattern === 'image' || S.colorMode === 'image') { imageEl = null; imageDataURL = null; }
+  S = { ...S, ...randomLook(S, PALETTES) };
+  syncControls(); schedule();
+};
 document.getElementById('screenshot').onclick = () => { renderer.domElement.toBlob((b) => download(b, 'wallart.png')); track('png'); };
 
 // ---------- Request a print ----------
