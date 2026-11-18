@@ -137,6 +137,18 @@ function placeKeyhole(s, tiles, connectors, cut) {
   return null;
 }
 
+// Does piece p's cell touch the keyhole (with a rim around it)?
+function aroundKeyhole(s, p, kh, tile) {
+  if (!kh || kh.tile !== tile.n) return false;
+  const cell = cellPolygon(s, p);
+  const R = KEYHOLE.HEAD_R + s.rimWidth + 1;
+  const ring = stadium(kh.x, kh.y, kh.y + KEYHOLE.LEN, R, 8);
+  if (ring.some(([x, y]) => pointInPolygon(x, y, cell))) return true;
+  // or the keyhole lies inside the cell, or a cell corner pokes into it
+  if (pointInPolygon(kh.x, kh.y + KEYHOLE.LEN / 2, cell)) return true;
+  return cell.some(([x, y]) => Math.hypot(x - kh.x, y - Math.max(kh.y, Math.min(kh.y + KEYHOLE.LEN, y))) < R);
+}
+
 // Bow-tie outline centred at the origin pointing along +x, grown by `grow` mm.
 function bowtie(s, grow = 0) {
   const pitch = s.cell + s.gap;
@@ -356,6 +368,9 @@ export function tileHoles(W, s, plan, tile, section) {
     for (const p of tile.pieces) {
       const mp = mountPoint(s, p);
       if (!mp.socket || p === host) continue; // glued pieces and the number host stay solid
+      // no windows around the keyhole: the tile there stays solid, so the
+      // nail's lip is carried by the whole piece area, not by spokes
+      if (aroundKeyhole(s, p, plan.keyhole, tile)) continue;
       const base = pieceBase(s, p) || p.cell; // piece-sized cell
       const outline = k(new W.CrossSection([base.map(([x, y]) => [x + p.x, y + p.y])], 'Positive'));
       let win = k(outline.offset(-rim, 'Miter', 2));

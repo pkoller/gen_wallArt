@@ -992,7 +992,7 @@ function syncBoardBtn() { boardBtn.classList.toggle('active', !!S.board); humanB
 humanBtn.onclick = () => { S.human = !S.human; requestFit(); syncControls(); syncBoardBtn(); schedule(); };
 boardBtn.onclick = () => { S.board = !S.board; requestFit(); syncControls(); syncBoardBtn(); schedule(); };
 document.getElementById('fitView').onclick = () => { frameCamera(true); };
-// Randomize: start from Greenwall and roll every block (randomize.js). The
+// Randomize: start from the default preset (Mountain landscape) and roll every block (randomize.js). The
 // blocks that are about how it is built and shown stay as they are.
 const KEEP_BLOCKS = ['Back & mounting', 'Scale figure (preview)', 'Printing'];
 function keptValues() {
@@ -1006,7 +1006,7 @@ function forgetImage() {
 }
 document.getElementById('randomize').onclick = () => {
   forgetImage();
-  const start = { ...structuredClone(DEFAULTS), ...structuredClone(PRESETS.Greenwall), ...keptValues() };
+  const start = { ...structuredClone(DEFAULTS), ...structuredClone(PRESETS[START_PRESET]), ...keptValues() };
   S = { ...start, ...randomLook(start, PALETTES) };
   requestFit(); syncControls(); schedule();
 };

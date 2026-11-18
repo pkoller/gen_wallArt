@@ -1,6 +1,6 @@
 // Randomize, block by block. Each entry rolls the parameters of one block of
 // the side panel (same titles as SECTIONS in main.js), within ranges that print
-// well. The big Randomize button starts from the Greenwall preset and rolls
+// well. The big Randomize button starts from the default preset and rolls
 // every block here; the small dice next to a heading rolls just that block.
 // Not here, so never randomized: back & mounting, scale figure, printing.
 // The blade footprint always snaps to the base.
