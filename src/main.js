@@ -12,7 +12,7 @@ import { humanFigure } from './human.js';
 import { FILAMENTS, filamentFor } from './filaments.js';
 import { suggestFileName, cleanFileName } from './filename.js';
 import { estimatePrice, formatPrice } from './pricing.js';
-import { randomLook } from './randomize.js';
+import { randomLook, randomBlock, RANDOM_BLOCKS } from './randomize.js';
 import { GRIDS } from './tilings.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
@@ -132,6 +132,7 @@ const SECTIONS = [
     { k: 'screws', t: 'select', label: 'Screw holes / tile', options: [[0, 'None'], [1, '1'], [2, '2'], [4, '4']], num: true, show: () => S.mount },
     { k: 'screwDiameter', t: 'select', label: 'Screw size', options: [[3, '3 mm'], [3.5, '3.5 mm'], [4, '4 mm'], [5, '5 mm']], num: true, show: () => S.mount && S.screws > 0 },
     { k: 'clickMount', t: 'check', label: 'Click pins', show: () => S.mount },
+    { k: 'keyhole', t: 'check', label: 'Keyhole for a nail (top centre)', show: () => S.mount },
     { k: 'connectors', t: 'select', label: 'Tile connectors', options: [[0, 'None'], [1, '1 per seam'], [2, '2 per seam'], [3, '3 per seam']], num: true, show: () => S.mount },
     { k: 'fitClearance', t: 'range', label: 'Fit clearance (mm)', min: 0.05, max: 0.5, step: 0.05, show: () => S.mount && S.clickMount },
   ]],
@@ -263,6 +264,16 @@ function buildControls() {
   for (const [title, ctrls] of SECTIONS) {
     const sec = document.createElement('section');
     sec.innerHTML = `<h2>${title}</h2>`;
+    if (RANDOM_BLOCKS[title]) {
+      const dice = document.createElement('button');
+      dice.type = 'button';
+      dice.className = 'dice-mini';
+      dice.textContent = '🎲';
+      dice.title = `Randomize ${title.replace(/ (preview)$/, '').toLowerCase()}`;
+      dice.setAttribute('aria-label', dice.title);
+      dice.onclick = () => randomizeBlock(title);
+      sec.querySelector('h2').appendChild(dice);
+    }
     for (const c of ctrls) {
       const row = document.createElement(['range', 'shapeEditor', 'seed', 'palette', 'palettes', 'filaments'].includes(c.t) ? 'div' : 'label');
       row.className = 'row';
@@ -850,7 +861,7 @@ function regenerate() {
     <div><b>${plates.length}</b> plates</div>
     <div><b>${fmtGrams(est.grams)}</b> ${(MATERIALS[S.material] || MATERIALS.pla).name} · ${est.metres.toFixed(0)} m</div>
     <div class="swatches">${counts.map((n, c) => `<span title="${filamentFor(S.palette[c]) ? filamentFor(S.palette[c]).name + ': ' : ''}${n} pieces, ${fmtGrams(est.perColor[c] || 0)}"><i style="background:${swatchBg(S.palette[c])}"></i>${n} · ${fmtGrams(est.perColor[c] || 0)}</span>`).join('')}${est.tileGrams ? `<span title="wall tiles"><i style="background:${S.tileColor}"></i>tiles · ${fmtGrams(est.tileGrams)}</span>` : ''}</div>
-    ${tiles ? `<div><b>${tiles.plan.tiles.length}</b> wall tiles · ${tiles.plan.tiles.reduce((a, t) => a + t.screws.length, 0)} screws · ${tiles.plan.connectors.length} connectors</div>` : ''}
+    ${tiles ? `<div><b>${tiles.plan.tiles.length}</b> wall tiles · ${tiles.plan.tiles.reduce((a, t) => a + t.screws.length, 0)} screws · ${tiles.plan.connectors.length} connectors${tiles.plan.keyhole ? ' · keyhole' : ''}</div>` : ''}
     ${layout.freeBlades ? `<div class="warn">${layout.freeBlades} edge blades overhang their trimmed base by more than 45°: print those with supports</div>` : ''}
     ${layout.trimmed || layout.dropped ? `<div>${layout.trimmed} edge pieces trimmed${layout.dropped ? `, ${layout.dropped} slivers left out` : ''}</div>` : ''}
     ${layout.shortened ? `<div class="warn">${layout.shortened} blades shortened so nothing touches</div>` : ''}
@@ -969,12 +980,31 @@ function syncBoardBtn() { boardBtn.classList.toggle('active', !!S.board); humanB
 humanBtn.onclick = () => { S.human = !S.human; requestFit(); syncControls(); syncBoardBtn(); schedule(); };
 boardBtn.onclick = () => { S.board = !S.board; requestFit(); syncControls(); syncBoardBtn(); schedule(); };
 document.getElementById('fitView').onclick = () => { frameCamera(true); };
-document.getElementById('randomize').onclick = () => {
+// Randomize: start from Greenwall and roll every block (randomize.js). The
+// blocks that are about how it is built and shown stay as they are.
+const KEEP_BLOCKS = ['Back & mounting', 'Scale figure (preview)', 'Printing'];
+function keptValues() {
+  const out = {};
+  for (const [title, ctrls] of SECTIONS) if (KEEP_BLOCKS.includes(title)) for (const c of ctrls) if (c.k in S) out[c.k] = structuredClone(S[c.k]);
+  return out;
+}
+function forgetImage() {
   // a photo-driven design has no photo to use any more after this
   if (S.heightPattern === 'image' || S.colorMode === 'image') { imageEl = null; imageDataURL = null; }
-  S = { ...S, ...randomLook(S, PALETTES) };
+}
+document.getElementById('randomize').onclick = () => {
+  forgetImage();
+  const start = { ...structuredClone(DEFAULTS), ...structuredClone(PRESETS.Greenwall), ...keptValues() };
+  S = { ...start, ...randomLook(start, PALETTES) };
   requestFit(); syncControls(); schedule();
 };
+// the small dice next to a block heading: roll just that block
+function randomizeBlock(title) {
+  forgetImage();
+  S = { ...S, ...randomBlock(title, S, PALETTES) };
+  if (title === 'Panel' || title === 'Wooden board (preview)') requestFit();
+  syncControls(); schedule();
+}
 document.getElementById('screenshot').onclick = () => { renderer.domElement.toBlob((b) => download(b, 'wallart.png')); track('png'); };
 
 // ---------- Request a print ----------

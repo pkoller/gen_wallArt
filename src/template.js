@@ -1,6 +1,7 @@
 // 1:1 cutting / drilling template for the wooden board, as one full-size SVG
 // plus the same drawing split into A4 pages that overlap for taping together.
 import { boardOutline, boardContent, BOARD_SHAPES, WOODS } from './board.js';
+import { keyholeSVG } from './tiles.js';
 
 const f2 = (x) => (Math.round(x * 100) / 100).toString();
 const A4 = { w: 210, h: 297, m: 10, overlap: 10 };
@@ -39,6 +40,8 @@ function drawing(s, layout, tiles) {
         out.push(`<path d="M${f2(x - 6)},${f2(y)}h12M${f2(x)},${f2(y - 6)}v12" stroke="#c62828" stroke-width="0.25"/>`);
         out.push(`<circle cx="${f2(x)}" cy="${f2(y)}" r="0.6" fill="#c62828"/>`);
       }
+      const kh = tiles.plan.keyhole;
+      if (kh && kh.tile === t.n) out.push(keyholeSVG(kh, (x) => x, (y) => -y));
     });
   } else {
     // no tiles: where each numbered piece is glued

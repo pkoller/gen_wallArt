@@ -29,6 +29,8 @@ Everything runs client-side. There is no server, account or build step.
     with its number recessed into the back
   - modular wall tiles sized to the build plate, with countersunk screw holes,
     click pins (barbed split pin plus key pin) and bow-tie connectors between tiles
+    (two per seam); a keyhole in the top-centre tile, right above the centre of
+    mass, to hang the panel on one nail
   - plate maps, a 1:1 assembly map, and a README with mounting steps
   - optional 1:1 wooden-board cutting template (full size and A4 pages)
 - **Filament estimate** from wall thickness, top/bottom thickness, infill and material,
@@ -189,7 +191,7 @@ privacy notice (Datenschutzerklärung) and, if it is commercial, an imprint.
 | `src/fields.js`, `src/noise.js` | Height / lean / colour patterns, seeded noise |
 | `src/shapes.js`, `src/geometry.js` | Blade and base outlines, piece meshes |
 | `src/csg.js` | Solid modelling (manifold-3d): back numbers, click sockets |
-| `src/tiles.js` | Wall tiles, screw holes, pins, connectors |
+| `src/tiles.js` | Wall tiles, screw holes, pins, connectors, keyhole hanger |
 | `src/export.js` | Plate packing, 3MF writer, maps, filament estimate, print kit |
 | `src/board.js`, `src/template.js` | Wooden board preview and its cutting template |
 | `src/human.js` | Scale figure |
@@ -198,7 +200,7 @@ privacy notice (Datenschutzerklärung) and, if it is commercial, an imprint.
 | `functions/api/exports.js`, `server/` | Owner-only gallery data, Access token check, table setup |
 | `functions/api/request.js` | Print request form: Turnstile check, daily caps, email (Resend or Web3Forms) |
 | `src/pricing.js` | Estimated price shown next to the button: all rates in one place |
-| `src/randomize.js` | Randomize button: a new look for the same panel |
+| `src/randomize.js` | Randomize: per block (the small dice) or all blocks from Greenwall |
 | `gallery/` | Owner's gallery of exported designs |
 | `src/filename.js` | Suggested file names for Save (colours, pieces, panel shape) |
 | `PLAN.md` | Design notes and iteration history |

@@ -3,7 +3,7 @@
 // screw holes, a click pin under every piece, and bow-tie pockets on the back
 // that join it to its neighbours with printed bow-tie keys.
 import { mountDims, mountPoint, textSection, scope, fromManifold } from './csg.js';
-import { pointInPolygon, insetConvex, edgeDistance } from './shapes.js';
+import { pointInPolygon, insetConvex, edgeDistance, polygonArea } from './shapes.js';
 import { pieceBase } from './layout.js';
 
 const MARGIN = 6;     // mm from the plate edge
@@ -43,6 +43,98 @@ function sharedEdge(s, p, q) {
   // point the normal from p to q
   const s1 = (q.x - p.x) * best.nx + (q.y - p.y) * best.ny >= 0 ? 1 : -1;
   return { x: best.x, y: best.y, ang: Math.atan2(best.ny * s1, best.nx * s1), len: best.len };
+}
+
+// Keyhole for hanging the panel on one nail: the nail head goes in through the
+// round opening, then the panel drops so the head slides up behind a thin lip
+// on the wall side. The pocket for the head is open to the front, where the
+// piece above covers it. (x, y): middle of the opening; the nail ends up at
+// (x, y + LEN). Panel mm.
+export const KEYHOLE = { HEAD_R: 5, SHANK_W: 4.5, LEN: 12 };
+const keyholeLip = (s) => Math.min(1.6, s.tileThickness - 1.2);
+
+// stadium (two half circles joined) around the vertical segment y0..y1
+function stadium(x, y0, y1, r, n = 16) {
+  const pts = [];
+  for (let k = 0; k <= n; k++) { const a = (k / n) * Math.PI; pts.push([x + r * Math.cos(a), y1 + r * Math.sin(a)]); }
+  for (let k = 0; k <= n; k++) { const a = Math.PI + (k / n) * Math.PI; pts.push([x + r * Math.cos(a), y0 + r * Math.sin(a)]); }
+  return pts;
+}
+
+// Top-centre spot for the keyhole: as high and as central as possible, fully
+// inside one tile and clear of pins, key pins, screws and connector pockets.
+function placeKeyhole(s, tiles, connectors, cut) {
+  const pieces = tiles.flatMap((t) => t.pieces);
+  if (!pieces.length) return null;
+  const pitch = s.cell + s.gap;
+  const d = mountDims(s);
+  const { HEAD_R, LEN } = KEYHOLE;
+  const obstacles = []; // [x, y, r, piece whose click pin this is (or null)]
+  for (const p of pieces) {
+    const mp = mountPoint(s, p);
+    if (mp.socket && !p.screwAtPin) {
+      obstacles.push([p.x + mp.x, p.y + mp.y, d.PIN_R + d.BARB, p]);
+      if (mp.key && d.hasKey) obstacles.push([p.x + mp.x, p.y + mp.y + d.keyY, d.KEY_R, p]);
+    }
+  }
+  for (const t of tiles) for (const sc of t.screws) obstacles.push([sc.x, sc.y, s.screwDiameter + 0.3, null]);
+  const bt = bowtie(s, 0.15)[2][0];
+  for (const c of connectors) obstacles.push([c.x, c.y, bt + 0.5, null]);
+  const zone = cut ? insetConvex(cut, 2) : null;
+  const cells = tiles.map((t) => t.pieces.map((p) => cellPolygon(s, p)));
+  const outline = (x, y) => stadium(x, y, y + LEN, HEAD_R + 2, 8);
+  const segDist = (px, py, x, y0, y1) => Math.hypot(px - x, py - Math.max(y0, Math.min(y1, py)));
+  // On one nail the panel turns until its centre of mass hangs straight below
+  // the nail, so the nail goes right above it (pieces and tiles, by area and height).
+  let wsum = 0, mx = 0;
+  for (const p of pieces) {
+    const w = polygonArea(p.cell) * (s.tileThickness + s.base + 0.3 * p.h);
+    wsum += w; mx += w * p.x;
+  }
+  const cx = Math.round((mx / wsum) * 2) / 2;
+  const top = Math.max(...pieces.map((p) => p.y + p.R));
+  // hit: obstacles in the way; with pinsGiveWay, click pins do not count (their
+  // pieces get glued instead) but screws and connectors still do
+  const hit = (x, y, pinsGiveWay) => obstacles.filter(([ox, oy, r, p]) =>
+    (!pinsGiveWay || !p) && segDist(ox, oy, x, y, y + LEN) < HEAD_R + r + 1.5);
+  const tileAt = (x, y) => {
+    const pts = outline(x, y);
+    if (zone && !pts.every(([px, py]) => pointInPolygon(px, py, zone))) return -1;
+    return cells.findIndex((cs) => pts.every(([px, py]) => cs.some((c) => pointInPolygon(px, py, c))));
+  };
+  const ys = [];
+  for (let y = top - LEN - HEAD_R; y > top - LEN - HEAD_R - 4 * pitch; y -= 1) ys.push(y);
+  const found = (x, y, t, glued = []) => {
+    for (const p of glued) p.keyholeAtPin = true; // glued on: the keyhole took its click pin
+    return { x, y, tile: tiles[t].n, nailX: x, nailY: y + LEN, offCentre: x - cx, glued: glued.map((p) => p.n) };
+  };
+  // 1. on the centre line (within 1 mm), as high as possible, every pin kept
+  for (const x of [cx, cx + 0.5, cx - 0.5, cx + 1, cx - 1]) for (const y of ys) {
+    if (hit(x, y, false).length) continue;
+    const t = tileAt(x, y);
+    if (t >= 0) return found(x, y, t);
+  }
+  // 2. on the centre line, taking the click pin of as few pieces as possible
+  let best = null;
+  for (const y of ys) {
+    if (hit(cx, y, true).length) continue;
+    const t = tileAt(cx, y);
+    if (t < 0) continue;
+    const glued = [...new Set(hit(cx, y, false).map((o) => o[3]))];
+    if (!best || glued.length < best.glued.length) best = { y, t, glued };
+    if (glued.length <= 1) break;
+  }
+  if (best) return found(cx, best.y, best.t, best.glued);
+  // 3. nearest spot beside the centre line
+  for (let k = 3; k <= 4 * pitch; k++) {
+    const x = cx + (k & 1 ? 1 : -1) * Math.ceil(k / 2) * 0.5;
+    for (const y of ys) {
+      if (hit(x, y, false).length) continue;
+      const t = tileAt(x, y);
+      if (t >= 0) return found(x, y, t);
+    }
+  }
+  return null;
 }
 
 // Bow-tie outline centred at the origin pointing along +x, grown by `grow` mm.
@@ -99,7 +191,9 @@ export function planTiles(s, layout) {
   const spanY = Math.max(pitch * 0.85, size - 2 * halfH);
   const xs = pieces.map((p) => p.x), ys = pieces.map((p) => p.y);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-  const nx = Math.max(1, Math.ceil((x1 - x0) / spanX - 1e-6));
+  let nx = Math.max(1, Math.ceil((x1 - x0) / spanX - 1e-6));
+  // with a keyhole: an odd number of tile columns, so one tile sits on the centre line
+  if (s.keyhole && nx % 2 === 0) nx += 1;
   const ny = Math.max(1, Math.ceil((y1 - y0) / spanY - 1e-6));
   const tw = (x1 - x0) / nx || 1, th = (y1 - y0) / ny || 1;
 
@@ -224,7 +318,8 @@ export function planTiles(s, layout) {
   }
   connectors.forEach((c, i) => { c.n = i + 1; });
   for (const p of pieces) delete p.tileKey;
-  return { tiles, connectors, keyY: d.keyY, cut };
+  const keyhole = s.keyhole ? placeKeyhole(s, tiles, connectors, cut) : null;
+  return { tiles, connectors, keyY: d.keyY, cut, keyhole };
 }
 
 // Flat tile outlines (CrossSection), one per tile. Caller frees them.
@@ -291,6 +386,8 @@ export function tileHoles(W, s, plan, tile, section) {
     const keepOut = [];
     for (const sc of tile.screws) keepOut.push(k(W.CrossSection.circle(s.screwDiameter + 0.3 + rim, 32).translate([sc.x, sc.y])));
     for (const c of tile.pockets) keepOut.push(k(new W.CrossSection([place(bowtie(s, 0.15 + rim), c.x, c.y, c.ang)], 'Positive')));
+    const kh = plan.keyhole;
+    if (kh && kh.tile === tile.n) keepOut.push(k(new W.CrossSection([stadium(kh.x, kh.y, kh.y + KEYHOLE.LEN, KEYHOLE.HEAD_R + rim)], 'Positive')));
     for (const ko of keepOut) holes = k(holes.subtract(ko));
     // never break through the tile's own edge
     holes = k(holes.intersect(k(section.offset(-rim, 'Miter', 2))));
@@ -323,7 +420,7 @@ export function tileSolid(W, s, plan, tile, section, holes = undefined) {
       const key = d.hasKey ? k(W.Manifold.cylinder(d.KEY_H + 0.3, d.KEY_R, d.KEY_R - 0.2, 20).translate([0, d.keyY, -0.3])) : null;
       for (const p of tile.pieces) {
         const mp = mountPoint(s, p);
-        if (!mp.socket || p.screwAtPin) continue; // glued: too little left of a cut piece, or a screw is here
+        if (!mp.socket || p.screwAtPin || p.keyholeAtPin) continue; // glued: too little left of a cut piece, or a screw / the keyhole is here
         adds.push(k(pin.translate([p.x + mp.x, p.y + mp.y, T])));
         if (key && mp.key) adds.push(k(key.translate([p.x + mp.x, p.y + mp.y, T])));
       }
@@ -336,6 +433,17 @@ export function tileSolid(W, s, plan, tile, section, holes = undefined) {
       cuts.push(k(W.Manifold.cylinder(T + 2, hole, hole, 32).translate([sc.x, sc.y, -1])));
       const sink = head - hole; // 90 degree countersink
       cuts.push(k(W.Manifold.cylinder(sink + 0.01, hole, head, 32).translate([sc.x, sc.y, T - sink])));
+    }
+    const kh = plan.keyhole;
+    if (kh && kh.tile === tile.n) {
+      const { HEAD_R, SHANK_W, LEN } = KEYHOLE;
+      const lip = keyholeLip(s);
+      // the round opening, all the way through
+      cuts.push(k(W.Manifold.cylinder(T + 2, HEAD_R, HEAD_R, 40).translate([kh.x, kh.y, -1])));
+      // the slot through the lip on the wall side
+      cuts.push(k(k(new W.CrossSection([stadium(kh.x, kh.y, kh.y + LEN, SHANK_W / 2)], 'Positive')).extrude(lip + 1.02).translate([0, 0, -1])));
+      // the pocket the nail head slides into, open to the front
+      cuts.push(k(k(new W.CrossSection([stadium(kh.x, kh.y, kh.y + LEN, HEAD_R)], 'Positive')).extrude(T - lip + 1).translate([0, 0, lip])));
     }
     const pocketDepth = Math.min(2, T / 2);
     for (const c of tile.pockets) {
@@ -362,4 +470,14 @@ export function connectorSolid(W, s) {
 }
 
 export function bowtieOutline(s) { return bowtie(s, 0); }
+
+// Keyhole on a map (X, Y: panel mm -> drawing): its outline and where the nail goes
+export function keyholeSVG(kh, X, Y) {
+  const r = (n) => (Math.round(n * 100) / 100).toString();
+  const pts = stadium(kh.x, kh.y, kh.y + KEYHOLE.LEN, KEYHOLE.HEAD_R).map(([x, y]) => r(X(x)) + ',' + r(Y(y))).join(' ');
+  const nx = X(kh.nailX), ny = Y(kh.nailY);
+  return `<polygon points="${pts}" fill="#2e7d32" fill-opacity="0.12" stroke="#2e7d32" stroke-width="0.5" stroke-dasharray="2 1"/>` +
+    `<path d="M${r(nx - 7)},${r(ny)}h14M${r(nx)},${r(ny - 7)}v14" stroke="#2e7d32" stroke-width="0.35"/><circle cx="${r(nx)}" cy="${r(ny)}" r="1" fill="#2e7d32"/>` +
+    `<text x="${r(nx + 8)}" y="${r(ny - 2)}" font-size="5" fill="#2e7d32" font-family="Arial, sans-serif">nail</text>`;
+}
 export const TILE_MARGIN = MARGIN;

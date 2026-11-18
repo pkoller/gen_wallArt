@@ -4,7 +4,7 @@ import { colourLabel } from './filaments.js';
 import { shapeOutline, bladeFootprint, pieceBase } from './layout.js';
 import { baseOutline, baseThickness } from './shapes.js';
 import { pieceSolid } from './csg.js';
-import { tileSolid, connectorSolid, bowtieOutline } from './tiles.js';
+import { tileSolid, connectorSolid, bowtieOutline, keyholeSVG } from './tiles.js';
 import { boardTemplate } from './template.js';
 
 const MARGIN = 6;         // mm from the plate edge
@@ -227,6 +227,8 @@ function tilesSVG(s, { plan, polygons }) {
   plan.tiles.forEach((t, i) => {
     for (const loop of polygons[i] || []) out.push(`<polygon points="${loop.map(P).join(' ')}" fill="none" stroke="#1d3fbf" stroke-width="0.8" stroke-dasharray="4 2"/>`);
     for (const sc of t.screws) out.push(`<circle cx="${f3(sc.x + W / 2)}" cy="${f3(H / 2 - sc.y)}" r="${f3(s.screwDiameter)}" fill="none" stroke="#c62828" stroke-width="0.6"/><circle cx="${f3(sc.x + W / 2)}" cy="${f3(H / 2 - sc.y)}" r="0.8" fill="#c62828"/>`);
+    const kh = plan.keyhole;
+    if (kh && kh.tile === t.n) out.push(keyholeSVG(kh, (x) => x + W / 2, (y) => H / 2 - y));
     const fs = Math.max(8, s.cell * 0.5);
     out.push(`<text x="${f3(t.cx + W / 2)}" y="${f3(H / 2 - t.cy + fs * 0.35)}" font-size="${f3(fs)}" text-anchor="middle" fill="#1d3fbf" fill-opacity="0.35" font-family="Arial, sans-serif" font-weight="bold">T${t.n}</text>`);
   });
@@ -296,6 +298,7 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}) {
     }
     const overScrew = plan.tiles.flatMap((t) => t.screws.filter((sc) => sc.replacesPin).map((sc) => sc.piece));
     if (overScrew.length) notes.push(`Pieces ${overScrew.join(', ')} sit over a wall screw instead of a click pin: glue them on.`);
+    if (plan.keyhole?.glued?.length) notes.push(`Piece${plan.keyhole.glued.length > 1 ? 's' : ''} ${plan.keyhole.glued.join(', ')} sit${plan.keyhole.glued.length > 1 ? '' : 's'} over the keyhole instead of a click pin: glue ${plan.keyhole.glued.length > 1 ? 'them' : 'it'} on.`);
     if (plan.connectors.length) {
       onProgress('Connectors');
       const key = connectorSolid(W, s);
@@ -344,7 +347,9 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}) {
     lines.push('', 'Mounting',
       '1. Lay the tiles out face down as on assembly_map.svg (T1 is top left; the tile number is on its back).',
       '2. Press a bow-tie connector into each pair of half pockets on the back where two tiles meet.',
-      `3. Screw each tile to the wall through its countersunk holes (${s.screwDiameter} mm countersunk screws; red circles on the map).`,
+      tiles?.plan?.keyhole
+        ? `3. Either hang the panel on one nail: the green cross on the map (keyhole on the back of tile T${tiles.plan.keyhole.tile}, top centre); put the nail head through the round opening and let the panel drop onto it. Or, for a heavy panel, screw each tile to the wall through its countersunk holes (${s.screwDiameter} mm countersunk screws; red circles on the map).`
+        : `3. Screw each tile to the wall through its countersunk holes (${s.screwDiameter} mm countersunk screws; red circles on the map).`,
       s.clickMount ? '4. Click each piece onto its pin. The small key pin only lets it go on one way round.' : '4. Glue each piece onto its place.');
   } else {
     lines.push('', 'assembly_map.svg is 1:1 scale: print it tiled or use it as a guide on the backing board.');
