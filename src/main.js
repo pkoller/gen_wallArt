@@ -944,8 +944,19 @@ function thumbnail() {
   return null;
 }
 
+// Saving or downloading: the blades and the wall tiles are always on, so the
+// file, the kit and the preview picture all show the whole design.
+function showWholeDesign() {
+  if (S.showPieces && S.mount) return;
+  S.showPieces = true;
+  S.mount = true;
+  syncControls();
+  regenerate(); // right away, so the picture taken next has the geometry
+}
+
 const busy = document.getElementById('busy');
 document.getElementById('exportKit').onclick = async () => {
+  showWholeDesign();
   busy.hidden = false;
   try {
     const blob = await buildKit(Wasm, S, layout, tiles, (m) => { busy.textContent = 'Building print kit: ' + m + '…'; });
@@ -955,10 +966,12 @@ document.getElementById('exportKit').onclick = async () => {
   busy.hidden = true;
 };
 document.getElementById('exportMap').onclick = () => {
+  showWholeDesign();
   download(new Blob([assemblySVG(S, layout, tiles)], { type: 'image/svg+xml' }), 'assembly_map.svg');
   track('map');
 };
 document.getElementById('saveProject').onclick = () => {
+  showWholeDesign();
   // a name is required; suggest one from the design
   let name = suggestFileName(S);
   for (;;) {
@@ -1015,7 +1028,7 @@ function randomizeBlock(title) {
   if (title === 'Panel' || title === 'Wooden board (preview)') requestFit();
   syncControls(); schedule();
 }
-document.getElementById('screenshot').onclick = () => { renderer.domElement.toBlob((b) => download(b, 'wallart.png')); track('png'); };
+document.getElementById('screenshot').onclick = () => { showWholeDesign(); renderer.render(scene, camera); renderer.domElement.toBlob((b) => download(b, 'wallart.png')); track('png'); };
 
 // ---------- Request a print ----------
 // The button only shows when the site has the form set up (functions/api/request.js).
@@ -1048,6 +1061,7 @@ function loadTurnstile() {
 function setReqMsg(text, kind) { reqMsg.textContent = text; reqMsg.className = kind || ''; }
 
 reqBtn.onclick = async () => {
+  showWholeDesign();
   reqThumbURL = thumbnail();
   const img = document.getElementById('reqThumb');
   img.hidden = !reqThumbURL;
