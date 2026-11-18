@@ -1082,8 +1082,11 @@ S = saved ? { ...S, ...saved } : { ...structuredClone(DEFAULTS), ...structuredCl
 try {
   const open = JSON.parse(localStorage.getItem('wallart-open') || 'null');
   localStorage.removeItem('wallart-open');
-  if (open && typeof open === 'object') { delete open.hasImage; delete open.fileName; delete open.priceEstimate; S ={ ...structuredClone(DEFAULTS), ...open }; }
+  if (open && typeof open === 'object') { delete open.hasImage; delete open.fileName; delete open.priceEstimate; S = { ...structuredClone(DEFAULTS), ...open }; }
 } catch {}
+// Phones: start without the scale figure so the art fills the small view
+// (the Human button brings it back)
+if (window.matchMedia('(max-width: 760px)').matches) S.human = false;
 
 buildControls();
 try { Wasm = await loadManifold(); } catch (e) { console.warn('manifold-3d failed to load', e); }
