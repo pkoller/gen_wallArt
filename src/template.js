@@ -42,11 +42,9 @@ function drawing(s, layout, tiles) {
     });
   } else {
     // no tiles: where each numbered piece is glued
-    const n = s.grid === 'hex' ? 6 : 4, off = s.grid === 'hex' ? Math.PI / 6 : Math.PI / 4;
     const fs = Math.max(4, s.cell * 0.22);
     for (const p of layout.pieces) {
-      const pts = [];
-      for (let k = 0; k < n; k++) { const a = off + (k * 2 * Math.PI) / n; pts.push([p.x + p.R * Math.cos(a), p.y + p.R * Math.sin(a)]); }
+      const pts = p.cell.map(([x, y]) => [p.x + x, p.y + y]);
       out.push(`<polygon points="${pts.map(P).join(' ')}" fill="none" stroke="#999" stroke-width="0.3"/>`);
       out.push(`<text x="${f2(p.x)}" y="${f2(-p.y + fs * 0.35)}" font-size="${f2(fs)}" text-anchor="middle" fill="#666" font-family="Arial, sans-serif">${p.n}</text>`);
     }

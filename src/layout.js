@@ -2,12 +2,13 @@
 import { createFields } from './fields.js';
 import { bladeOutline, baseOutline, baseThickness, pointInPolygon, snapBaseSettings, ccw, DEFAULT_CUSTOM,
   insetConvex, clipConvex, polygonArea, polygonCentroid, edgeDistance } from './shapes.js';
+import { gridCells } from './tilings.js';
 
 export const DEFAULTS = {
   shape: 'rect',        // rect | oval | hexagon | arch
   width: 600,           // mm
   height: 450,          // mm
-  grid: 'hex',          // hex | square
+  grid: 'hex',          // hex | square | triangle | hat | house | cairo | trihex | floret (tilings.js)
   cell: 50,             // piece size across flats, mm
   gap: 1.5,             // gap between neighbouring pieces, mm
   edgeCut: 0,           // mm: trim the outer pieces along the outline moved this far inward (0 = off)
@@ -146,15 +147,9 @@ export function cutOutline(s, startInset = 0) {
 // by the edge cut. null when the piece has no base plate.
 export function pieceBase(s, p) {
   if (p.baseClip !== undefined) return p.baseClip;
-  return baseOutline(s, p.theta, p.R);
+  return baseOutline(s, p.theta, p.cell);
 }
 
-const cellOutline = (s, R) => {
-  const n = s.grid === 'hex' ? 6 : 4, off = s.grid === 'hex' ? Math.PI / 6 : Math.PI / 4;
-  const pts = [];
-  for (let k = 0; k < n; k++) { const a = off + (k * 2 * Math.PI) / n; pts.push([R * Math.cos(a), R * Math.sin(a)]); }
-  return pts;
-};
 
 const toLean = (pts, theta) => {
   const c = Math.cos(-theta), sn = Math.sin(-theta);
@@ -167,7 +162,7 @@ export function bladeFootprint(s, p) {
   if (s.bladeShape === 'base') {
     // follow this piece's base outline (trimmed on cut edge pieces), turned into the lean frame
     const k = s.bladeSize;
-    const src = p.snapClip || baseOutline(snapBaseSettings(s), p.theta, p.R);
+    const src = p.snapClip || baseOutline(snapBaseSettings(s), p.theta, p.cell);
     return ccw(toLean(src, p.theta).map(([x, y]) => [x * k, y * k]));
   }
   const foot = bladeOutline(s).map(([x, y]) => [x * p.rho, y * p.rho]);
@@ -326,38 +321,32 @@ export function buildLayout(s, image) {
   const fields = createFields(s, image);
   const d = s.cell;
   const pitch = d + s.gap;
-  const hex = s.grid === 'hex';
-  const R = hex ? d / Math.sqrt(3) : d / Math.SQRT2; // circumradius of the cell
-  const px = pitch;
-  const py = hex ? pitch * Math.sqrt(3) / 2 : pitch;
   const half = Math.max(s.width, s.height) / 2;
-  const nx = Math.ceil(s.width / px) + 2;
-  const ny = Math.ceil(s.height / py) + 2;
   const cTop = s.tipCut;
+  // the grid's cells inside the panel, each shrunk by half the gap to piece size
+  // (cell: around the piece centre, CCW; R: circumradius; inR: inscribed radius)
+  const cells = [];
+  for (const c of gridCells(s, s.width / 2, s.height / 2)) {
+    const cell = insetConvex(c.poly.map(([x, y]) => [x - c.x, y - c.y]), s.gap / 2);
+    const R = Math.max(...cell.map(([x, y]) => Math.hypot(x, y)));
+    if (!insideShape(s, c.x, c.y, R)) continue;
+    cells.push({ ...c, cell, R, inR: edgeDistance(0, 0, cell) });
+  }
   // how far the outline can move in before it touches a piece
   let startInset = 0;
   if (s.edgeCut > 0) {
     const outline = ccw(shapeOutline(s));
-    const cell = cellOutline(s, R);
     startInset = Infinity;
-    for (let j = -ny; j <= ny; j++) for (let i = -nx; i <= nx; i++) {
-      const x = i * px + (hex && (j & 1) ? px / 2 : 0), y = j * py;
-      if (!insideShape(s, x, y, R)) continue;
-      for (const [cx, cy] of cell) startInset = Math.min(startInset, edgeDistance(x + cx, y + cy, outline));
-    }
+    for (const c of cells) for (const [cx, cy] of c.cell) startInset = Math.min(startInset, edgeDistance(c.x + cx, c.y + cy, outline));
     if (!Number.isFinite(startInset)) startInset = 0;
   }
   const cut = cutOutline(s, startInset);
-  const cellArea = polygonArea(cellOutline(s, R));
 
   const pieces = [];
   let trimmed = 0, dropped = 0;
-  const byKey = new Map();
-  for (let j = -ny; j <= ny; j++) {
-    for (let i = -nx; i <= nx; i++) {
-      const x = i * px + (hex && (j & 1) ? px / 2 : 0);
-      const y = j * py;
-      if (!insideShape(s, x, y, R)) continue;
+  {
+    for (const { i, j, x, y, cell, R, inR } of cells) {
+      const cellArea = polygonArea(cell);
       const u = x / half, v = y / half;
       const f = fields.height(u, v);
       const theta = fields.direction(u, v, i, j);
@@ -365,20 +354,19 @@ export function buildLayout(s, image) {
       const color = fields.colour(u, v, f, theta, i, j);
       const h = s.minHeight + (s.maxHeight - s.minHeight) * f;
       const rho = (d / 2) * s.bladeSize;
-      const p = { i, j, x, y, f, h, theta, twist, color, rho, R };
+      const p = { i, j, x, y, f, h, theta, twist, color, rho, R, inR, cell };
       const rel = cut ? cut.map(([cx, cy]) => [cx - x, cy - y]) : null; // cut line, piece-relative
       if (cut) {
         // trim pieces that reach past the cut line; drop slivers
-        const cell = cellOutline(s, R);
         if (!cell.every(([qx, qy]) => pointInPolygon(qx, qy, rel))) {
           const cellClip = clipConvex(cell, rel);
           if (cellClip.length < 3 || polygonArea(cellClip) < 0.25 * cellArea) { dropped++; continue; }
           p.cut = rel;
           p.anchor = polygonCentroid(cellClip); // where the socket and number go
-          const fullBase = baseOutline(s, theta, R);
+          const fullBase = baseOutline(s, theta, cell);
           p.baseClip = fullBase ? clipConvex(fullBase, rel) : null;
           if (p.baseClip && p.baseClip.length < 3) { dropped++; continue; }
-          p.snapClip = clipConvex(baseOutline(snapBaseSettings(s), theta, R), rel);
+          p.snapClip = clipConvex(baseOutline(snapBaseSettings(s), theta, cell), rel);
           // "blades may grow past the cut": the blade rises from the trimmed base
           // to the tip the whole piece would have had
           if (s.edgeBladesFree) p.freeBlade = true;
@@ -413,9 +401,9 @@ export function buildLayout(s, image) {
       if (rel && !s.edgeBladesFree) { p.rel = rel; fitInsideCut(s, p); }
       p.shortened = p.L < p.Lwant - 1e-6;
       pieces.push(p);
-      byKey.set(i + ',' + j, p);
     }
   }
+  const R = Math.max(0, ...pieces.map((p) => p.R));
   const setExt = (p) => {
     const lc = p.lc ? Math.hypot(p.lc[0], p.lc[1]) : 0;
     const drop = (s.gravity || 0) * (p.sag ?? 1) * p.h;
@@ -423,19 +411,28 @@ export function buildLayout(s, image) {
   };
   pieces.forEach(setExt);
 
-  // Neighbours (within ~1.6 pitch)
+  // Neighbours: pieces whose circumcircles come within 0.15 pitch of each
+  // other (on a hexagon grid: the six around it), found via a spatial hash
+  const bucket = 2 * R + 0.15 * pitch;
+  const hash = new Map();
+  const keyOf = (bx, by) => bx + ',' + by;
+  for (const p of pieces) {
+    const k = keyOf(Math.floor(p.x / bucket), Math.floor(p.y / bucket));
+    if (!hash.has(k)) hash.set(k, []);
+    hash.get(k).push(p);
+  }
   for (const p of pieces) {
     p.nb = [];
-    for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) {
-      if (!di && !dj) continue;
-      const q = byKey.get((p.i + di) + ',' + (p.j + dj));
-      if (q && Math.hypot(q.x - p.x, q.y - p.y) < pitch * 1.6) p.nb.push(q);
+    const bx = Math.floor(p.x / bucket), by = Math.floor(p.y / bucket);
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      for (const q of hash.get(keyOf(bx + dx, by + dy)) || []) {
+        if (q !== p && Math.hypot(q.x - p.x, q.y - p.y) < p.R + q.R + 0.15 * pitch) p.nb.push(q);
+      }
     }
   }
 
   // No-touch check: sample the side surfaces of every blade that reaches out of
   // its own footprint and shorten its lean until it clears all neighbours.
-  const inR = d / 2;
   const zb = baseThickness(s);
   const T_STEPS = 6;
   function collides(p) {
@@ -448,7 +445,7 @@ export function buildLayout(s, image) {
       for (let ti = 1; ti <= T_STEPS; ti++) {
         const t = ti / T_STEPS;
         const [lx, ly] = loftPoint(s, p, t, bx, by);
-        if (Math.hypot(lx, ly) <= inR) continue;
+        if (Math.hypot(lx, ly) <= p.inR) continue;
         const X = p.x + lx * cs - ly * sn, Y = p.y + lx * sn + ly * cs;
         const Z = zb + profile(s, t) * p.h;
         for (const q of p.nb) {

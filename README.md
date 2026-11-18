@@ -9,7 +9,11 @@ Everything runs client-side. There is no server, account or build step.
 
 ## Features
 
-- **Panel:** rectangle, oval, hexagon or arch; hex or square grid; 25–100 mm pieces.
+- **Panel:** rectangle, oval, hexagon or arch; 25–100 mm pieces.
+- **Grids:** hexagons, squares, triangles, the aperiodic monotile ("hat", Smith et al. 2023)
+  and four pentagon tilings (houses / type 1, Cairo / type 4, trihex / type 3,
+  floret / type 5). New grids have the same area per piece as the hexagon of
+  the same piece size.
 - **Patterns:**
   - height: rings, waves, ripple, dome, ramp, noise, spiral, image
   - lean: fixed, radial, inward, swirl, flow, follow the surface, random
@@ -181,6 +185,7 @@ privacy notice (Datenschutzerklärung) and, if it is commercial, an imprint.
 | `index.html`, `style.css` | Page and styles |
 | `src/main.js` | UI, 3D preview, presets, wiring |
 | `src/layout.js` | Grid, panel shapes, per-piece parameters, no-touch check, defaults |
+| `src/tilings.js` | All grids as cell outlines (hat substitution after Kaplan's hatviz) |
 | `src/fields.js`, `src/noise.js` | Height / lean / colour patterns, seeded noise |
 | `src/shapes.js`, `src/geometry.js` | Blade and base outlines, piece meshes |
 | `src/csg.js` | Solid modelling (manifold-3d): back numbers, click sockets |

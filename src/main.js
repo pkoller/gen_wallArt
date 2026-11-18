@@ -13,6 +13,7 @@ import { FILAMENTS, filamentFor } from './filaments.js';
 import { suggestFileName, cleanFileName } from './filename.js';
 import { estimatePrice, formatPrice } from './pricing.js';
 import { randomLook } from './randomize.js';
+import { GRIDS } from './tilings.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 // Curated palettes, ordered dark -> light so "By height" reads as depth.
@@ -56,7 +57,7 @@ const SECTIONS = [
     { k: 'shape', t: 'select', label: 'Shape', options: [['rect', 'Rectangle'], ['oval', 'Oval'], ['hexagon', 'Hexagon'], ['arch', 'Arch']] },
     { k: 'width', t: 'range', label: 'Width (mm)', min: 150, max: 2000, step: 10 },
     { k: 'height', t: 'range', label: 'Height (mm)', min: 150, max: 2000, step: 10 },
-    { k: 'grid', t: 'select', label: 'Grid', options: [['hex', 'Hexagons'], ['square', 'Squares']] },
+    { k: 'grid', t: 'select', label: 'Grid', options: opts(GRIDS) },
     { k: 'cell', t: 'select', label: 'Piece size', options: [[25, '25 mm'], [35, '35 mm'], [50, '50 mm'], [75, '75 mm'], [100, '100 mm']], num: true },
     { k: 'gap', t: 'range', label: 'Gap (mm)', min: 0.5, max: 10, step: 0.5 },
     { k: 'edgeCut', t: 'range', label: 'Edge cut (mm)', min: 0, max: 100, step: 1 },
@@ -972,7 +973,7 @@ document.getElementById('randomize').onclick = () => {
   // a photo-driven design has no photo to use any more after this
   if (S.heightPattern === 'image' || S.colorMode === 'image') { imageEl = null; imageDataURL = null; }
   S = { ...S, ...randomLook(S, PALETTES) };
-  syncControls(); schedule();
+  requestFit(); syncControls(); schedule();
 };
 document.getElementById('screenshot').onclick = () => { renderer.domElement.toBlob((b) => download(b, 'wallart.png')); track('png'); };
 

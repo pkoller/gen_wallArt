@@ -29,7 +29,7 @@ const SIDES = { triangle: 3, hexagon: 6, octagon: 8 };
 export function boardContent(s, layout, tiles) {
   if (tiles) return tiles.polygons.flat(2); // tiles -> loops -> points
   const pts = [];
-  for (const p of layout.pieces) for (let k = 0; k < 6; k++) { const a = (k * Math.PI) / 3; pts.push([p.x + p.R * Math.cos(a), p.y + p.R * Math.sin(a)]); }
+  for (const p of layout.pieces) for (const [x, y] of p.cell) pts.push([p.x + x, p.y + y]);
   return pts;
 }
 

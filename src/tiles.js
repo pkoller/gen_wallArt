@@ -9,15 +9,40 @@ import { pieceBase } from './layout.js';
 const MARGIN = 6;     // mm from the plate edge
 const SEAM = 0.15;    // gap on each side of a tile seam
 
-function cellPolygon(s, cx, cy, grow = 0) {
-  const pitch = s.cell + s.gap;
-  const hex = s.grid === 'hex';
-  const n = hex ? 6 : 4;
-  const r = (hex ? pitch / Math.sqrt(3) : pitch / Math.SQRT2) + grow;
-  const off = hex ? Math.PI / 6 : Math.PI / 4;
-  const pts = [];
-  for (let k = 0; k < n; k++) { const a = off + (k * 2 * Math.PI) / n; pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); }
-  return pts;
+// The grid cell a piece sits in (pitch size, so neighbouring cells touch),
+// panel mm, grown by `grow` mm.
+function cellPolygon(s, p, grow = 0) {
+  return insetConvex(p.cell, -(s.gap / 2 + grow)).map(([x, y]) => [x + p.x, y + p.y]);
+}
+
+// Where two cells share an edge: { x, y, ang } (middle of the shared part,
+// direction p -> q), or null. Works for any grid, also when the corners of
+// neighbouring cells do not meet.
+function sharedEdge(s, p, q) {
+  const tol = 0.02 * (s.cell + s.gap);
+  const A = cellPolygon(s, p), B = cellPolygon(s, q);
+  const onB = (x, y) => edgeDistance(x, y, B) < tol;
+  const onA = (x, y) => edgeDistance(x, y, A) < tol;
+  let best = null;
+  for (const [P, on] of [[A, onB], [B, onA]]) {
+    for (let k = 0; k < P.length; k++) {
+      const [x1, y1] = P[k], [x2, y2] = P[(k + 1) % P.length];
+      const len = Math.hypot(x2 - x1, y2 - y1);
+      if (len < 0.15 * (s.cell + s.gap) || !on((x1 + x2) / 2, (y1 + y2) / 2)) continue;
+      // the part of this edge that lies on the other cell
+      const ts = [];
+      for (let i = 0; i <= 20; i++) { const t = i / 20; if (on(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t)) ts.push(t); }
+      const t0 = Math.min(...ts), t1 = Math.max(...ts), shared = (t1 - t0) * len;
+      if (!best || shared > best.len) {
+        const tm = (t0 + t1) / 2;
+        best = { x: x1 + (x2 - x1) * tm, y: y1 + (y2 - y1) * tm, len: shared, nx: (y2 - y1) / len, ny: -(x2 - x1) / len };
+      }
+    }
+  }
+  if (!best) return null;
+  // point the normal from p to q
+  const s1 = (q.x - p.x) * best.nx + (q.y - p.y) * best.ny >= 0 ? 1 : -1;
+  return { x: best.x, y: best.y, ang: Math.atan2(best.ny * s1, best.nx * s1), len: best.len };
 }
 
 // Bow-tie outline centred at the origin pointing along +x, grown by `grow` mm.
@@ -66,9 +91,9 @@ export function planTiles(s, layout) {
   const pieces = layout.pieces;
   if (!pieces.length) return { tiles: [], connectors: [] };
   const pitch = s.cell + s.gap;
-  // a tile reaches half a cell beyond its outermost piece centres
-  const halfW = pitch / 2;
-  const halfH = s.grid === 'hex' ? pitch / Math.sqrt(3) : pitch / 2;
+  // a tile reaches as far beyond its outermost piece centres as the cells do
+  let halfW = 0, halfH = 0;
+  for (const p of pieces) for (const [x, y] of p.cell) { halfW = Math.max(halfW, Math.abs(x) + s.gap / 2); halfH = Math.max(halfH, Math.abs(y) + s.gap / 2); }
   const size = Math.min(s.tileSize, s.plateSize - 2 * MARGIN);
   const spanX = Math.max(pitch * 0.99, size - 2 * halfW);
   const spanY = Math.max(pitch * 0.85, size - 2 * halfH);
@@ -78,7 +103,6 @@ export function planTiles(s, layout) {
   const ny = Math.max(1, Math.ceil((y1 - y0) / spanY - 1e-6));
   const tw = (x1 - x0) / nx || 1, th = (y1 - y0) / ny || 1;
 
-  const byCell = new Map();
   const groups = new Map();
   for (const p of pieces) {
     const ti = Math.min(nx - 1, Math.floor((p.x - x0) / tw + 1e-9));
@@ -87,7 +111,6 @@ export function planTiles(s, layout) {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(p);
     p.tileKey = key;
-    byCell.set(p.i + ',' + p.j, p);
   }
   const keys = [...groups.keys()].sort((a, b) => a - b);
   const tiles = keys.map((key, idx) => {
@@ -99,17 +122,23 @@ export function planTiles(s, layout) {
   const tileOf = new Map(tiles.map((t) => [t.key, t]));
   for (const t of tiles) for (const p of t.pieces) p.tile = t.n;
 
-  // neighbour pairs (each once)
+  // neighbour pairs that share an edge (each once), with that edge
   const pairs = [];
+  const maxR = Math.max(...pieces.map((p) => p.R));
+  const near = new Map();
+  const bucket = 2 * maxR + pitch;
+  for (const p of pieces) { const k = Math.floor(p.x / bucket) + ',' + Math.floor(p.y / bucket); if (!near.has(k)) near.set(k, []); near.get(k).push(p); }
   for (const p of pieces) {
-    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
-      if (!di && !dj) continue;
-      const q = byCell.get((p.i + di) + ',' + (p.j + dj));
-      if (!q || q.n < p.n) continue;
-      if (Math.hypot(q.x - p.x, q.y - p.y) > pitch * 1.05) continue;
-      pairs.push([p, q]);
+    const bx = Math.floor(p.x / bucket), by = Math.floor(p.y / bucket);
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      for (const q of near.get((bx + dx) + ',' + (by + dy)) || []) {
+        if (q.n <= p.n || Math.hypot(q.x - p.x, q.y - p.y) > p.R + q.R + s.gap + 0.5) continue;
+        const edge = sharedEdge(s, p, q);
+        if (edge) pairs.push([p, q, edge]);
+      }
     }
   }
+  const cellOf = new Map(pieces.map((p) => [p, cellPolygon(s, p)]));
 
   // screws sit under a piece (hidden by its blade), one per piece at most
   const d = mountDims(s);
@@ -156,27 +185,24 @@ export function planTiles(s, layout) {
   const connectors = [];
   if (s.connectors > 0) {
     const seams = new Map();
-    for (const [p, q] of pairs) {
+    for (const [p, q, edge] of pairs) {
       if (p.tileKey === q.tileKey) continue;
       const k = Math.min(p.tileKey, q.tileKey) + '-' + Math.max(p.tileKey, q.tileKey);
       if (!seams.has(k)) seams.set(k, []);
-      seams.get(k).push([p, q]);
+      seams.get(k).push([p, q, edge]);
     }
     const shape = bowtie(s, 0.5);
     const connZone = cut ? insetConvex(cut, 1) : null;
     for (const [k, list] of seams) {
       const [ka, kb] = k.split('-').map(Number);
-      const ok = list.map(([p, q]) => {
-        const x = (p.x + q.x) / 2, y = (p.y + q.y) / 2, ang = Math.atan2(q.y - p.y, q.x - p.x);
+      const ok = list.map(([p, q, edge]) => {
+        const { x, y, ang } = edge;
         // every corner must sit over one of the two tiles, clear of screws
         const corners = place(shape, x, y, ang);
         const inside = corners.every(([cx, cy]) => {
-          let best = null, bd = Infinity;
-          for (const r of [p, q, ...pieces.filter((r) => Math.abs(r.x - cx) < pitch && Math.abs(r.y - cy) < pitch)]) {
-            const dd = Math.hypot(r.x - cx, r.y - cy);
-            if (dd < bd) { bd = dd; best = r; }
-          }
-          return best && (best.tileKey === ka || best.tileKey === kb) && inZone(connZone, cx, cy);
+          const host = [p, q, ...pieces.filter((r) => Math.abs(r.x - cx) < r.R + s.gap && Math.abs(r.y - cy) < r.R + s.gap)]
+            .find((r) => pointInPolygon(cx, cy, cellOf.get(r)));
+          return host && (host.tileKey === ka || host.tileKey === kb) && inZone(connZone, cx, cy);
         });
         const clear = [tileOf.get(ka), tileOf.get(kb)].every((t) => t.screws.every((sc) => Math.hypot(sc.x - x, sc.y - y) > shape[2][0] + headR + 1));
         return inside && clear ? { x, y, ang, a: ka, b: kb } : null;
@@ -206,7 +232,7 @@ export function tileSections(W, s, plan) {
   return plan.tiles.map((t) => {
     const k = scope();
     try {
-      const cells = t.pieces.map((p) => cellPolygon(s, p.x, p.y, 0.02));
+      const cells = t.pieces.map((p) => cellPolygon(s, p, 0.02));
       let cs = k(new W.CrossSection(cells, 'Positive'));
       if (plan.cut) cs = k(cs.intersect(k(new W.CrossSection([plan.cut], 'Positive'))));
       return cs.offset(-(SEAM + 0.02), 'Miter', 2);
@@ -235,7 +261,7 @@ export function tileHoles(W, s, plan, tile, section) {
     for (const p of tile.pieces) {
       const mp = mountPoint(s, p);
       if (!mp.socket || p === host) continue; // glued pieces and the number host stay solid
-      const base = pieceBase(s, p) || cellPolygon(s, 0, 0, -s.gap / (s.grid === 'hex' ? Math.sqrt(3) : Math.SQRT2)); // piece-sized cell
+      const base = pieceBase(s, p) || p.cell; // piece-sized cell
       const outline = k(new W.CrossSection([base.map(([x, y]) => [x + p.x, y + p.y])], 'Positive'));
       let win = k(outline.offset(-rim, 'Miter', 2));
       if (win.area() < 1) continue;

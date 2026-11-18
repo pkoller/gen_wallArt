@@ -11,7 +11,7 @@ export const BLADE_SHAPES = {
 };
 
 export const BASE_SHAPES = {
-  cell: 'Grid cell (hex / square)',
+  cell: 'Grid cell',
   circle: 'Circle',
   polygon: 'Polygon (n sides)',
   blade: 'Same as blade',
@@ -60,7 +60,7 @@ export function rawBladeOutline(s) {
       return out;
     }
     case 'custom': return s.customShape && s.customShape.length >= 3 ? normalise(s.customShape) : DEFAULT_CUSTOM;
-    case 'base': return normalise(baseOutline(snapBaseSettings(s), 0, cellRadius(s)));
+    case 'base': return normalise(s.grid === 'square' ? ngon(4, 1, Math.PI / 4) : ngon(6, 1, Math.PI / 6));
     default: return ngon(3);
   }
 }
@@ -75,29 +75,24 @@ export function bladeOutline(s) {
 }
 
 // Base plate outline in mm, local frame of the panel (not rotated with the lean),
-// given the piece's lean angle theta. Returns null for "no base plate".
-export function baseOutline(s, theta, cellR) {
-  const inR = s.cell / 2; // inscribed radius of the grid cell
+// given the piece's lean angle theta and its cell (piece-size polygon around
+// the piece centre, CCW). Returns null for "no base plate".
+export function baseOutline(s, theta, cell) {
+  const inR = edgeDistance(0, 0, cell); // inscribed radius of the cell
   const k = s.baseSize;
   switch (s.baseShape) {
     case 'none': return null;
     case 'circle': return ngon(40, inR * k);
     case 'polygon': return ngon(Math.max(3, Math.round(s.baseSides)), inR * k, (s.baseRotate * Math.PI) / 180);
     case 'blade': {
-      if (s.bladeShape === 'base') return baseOutline({ ...s, baseShape: 'cell' }, theta, cellR);
+      if (s.bladeShape === 'base') return baseOutline({ ...s, baseShape: 'cell' }, theta, cell);
       const c = Math.cos(theta), sn = Math.sin(theta);
       return bladeOutline(s).map(([x, y]) => [(x * c - y * sn) * inR * k, (x * sn + y * c) * inR * k]);
     }
-    default: {
-      const n = s.grid === 'hex' ? 6 : 4;
-      return ngon(n, cellR * k, s.grid === 'hex' ? Math.PI / 6 : Math.PI / 4);
-    }
+    default: return cell.map(([x, y]) => [x * k, y * k]);
   }
 }
 
-export function cellRadius(s) {
-  return s.grid === 'hex' ? s.cell / Math.sqrt(3) : s.cell / Math.SQRT2;
-}
 
 // The base outline a snapped blade follows: without a base plate (or when the
 // base copies the blade) the blade follows the grid cell instead.

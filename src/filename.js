@@ -1,6 +1,7 @@
 // A readable file name from the design: colours, piece shape, panel shape.
 // e.g. orange_hexagons_on_circle, black_blue_squares_on_ellipse
 import { filamentFor } from './filaments.js';
+import { GRID_PIECES } from './tilings.js';
 
 // rough everyday name of a colour
 export function colourName(hex) {
@@ -32,7 +33,7 @@ export function suggestFileName(S) {
     const name = filamentFor(hex)?.short || colourName(hex);
     if (!colours.includes(name)) colours.push(name);
   }
-  const pieces = S.grid === 'square' ? 'squares' : 'hexagons';
+  const pieces = GRID_PIECES[S.grid] || 'pieces';
   const panel = S.shape === 'oval' ? (S.width === S.height ? 'circle' : 'ellipse')
     : S.shape === 'rect' ? (S.width === S.height ? 'square' : 'rectangle')
     : S.shape === 'arch' ? 'arch' : S.shape === 'hexagon' ? 'hexagon' : 'panel';
