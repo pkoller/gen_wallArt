@@ -3,7 +3,6 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { DEFAULTS, buildLayout, shapeOutline, OVERHANG_ERROR } from './layout.js';
 import { HEIGHT_PATTERNS, DIRECTION_PATTERNS, COLOR_MODES, TWIST_PATTERNS, createImageSampler } from './fields.js';
 import { pieceMesh } from './geometry.js';
-import { BLADE_SHAPES, BASE_SHAPES, DEFAULT_CUSTOM, bladeOutline, rawBladeOutline } from './shapes.js';
 import { packPlates, estimate, buildKit, assemblySVG, MATERIALS } from './export.js';
 import { loadManifold, socketTooShallow, fromManifold } from './csg.js';
 import { planTiles, tileSections, tileHoles, tileSolid } from './tiles.js';
@@ -34,13 +33,13 @@ const PALETTES = {
 };
 
 const PRESETS = {
-  'Mountain landscape': { width: 650, height: 350, grid: 'hex', cell: 25, gap: 0.5, minHeight: 7, maxHeight: 38, heightPattern: 'noise', heightFreq: 1.25, heightInvert: true, centerX: -0.95, bladeWidth: 0.65, tipCut: 0.04, concavity: 0.7, dirPattern: 'downhill', reach: 1.1, colorCount: 4, colorFreq: 2.5, palette: ['#203a35', '#527166', '#a4b39b', '#eee9d9', '#171717', '#ffffff'], seed: 42, tileThickness: 3, tileColor: '#ababab', board: true, boardThickness: 6, boardMargin: 30, wood: 'pine' },
-  'Monochrome flower': { shape: 'oval', width: 450, grid: 'floret', cell: 25, gap: 0.4, edgeCut: 40, edgeBladesFree: true, minHeight: 10, maxHeight: 41, heightFreq: 0.9, heightPhase: 0.92, heightAngle: 214, bladeWidth: 0.75, tipCut: 0.06, concavity: -0.35, twistFreq: 2.1, dirPattern: 'radial', dirFreq: 1, reach: 1.11, colorMode: 'rings', colorCount: 6, colorFreq: 1.8, colorAngle: 228, palette: ['#a8a8a8', '#ffffff', '#707070', '#111111', '#dcdcdc', '#3a3a3a'], seed: 22971, tileThickness: 2.5, tileColor: '#b0b0b0', screws: 4, connectors: 1, lightweight: false, rimWidth: 3.5, spokeWidth: 3.5, boardThickness: 6, boardMargin: 20, wood: 'black', material: 'petg' },
-  'Square ring': { width: 640, height: 640, grid: 'square', cell: 35, gap: 0.5, minHeight: 4, maxHeight: 30, heightFreq: 1.05, heightPhase: 0.49, heightAngle: 182, bladeSize: 0.99, bladeWidth: 0.75, tipCut: 0.95, twistPattern: 'noise', twistFreq: 2.1, dirPattern: 'radial', dirTwist: -1.85, dirFreq: 1.3, reach: 0.88, colorFreq: 3.4, colorAngle: 159, palette: ['#2b1b3d', '#7a2e4f', '#d1495b', '#ed7f4f', '#f6c06b', '#fbe7c6'], seed: 22971, tileThickness: 2.9, tileColor: '#bfbbbb', screws: 4, rimWidth: 3.5, spokeWidth: 3.5, boardThickness: 6, boardMargin: 20, wood: 'black' },
+  'Mountain landscape': { width: 650, height: 350, grid: 'hex', cell: 25, gap: 0.5, minHeight: 7, maxHeight: 38, heightPattern: 'noise', heightFreq: 1.25, heightInvert: true, centerX: -0.95, tipCut: 0.04, concavity: 0.7, dirPattern: 'downhill', reach: 1.1, colorCount: 4, colorFreq: 2.5, palette: ['#203a35', '#527166', '#a4b39b', '#eee9d9', '#171717', '#ffffff'], seed: 42, tileThickness: 3, tileColor: '#ababab', board: true, boardThickness: 6, boardMargin: 30, wood: 'pine' },
+  'Monochrome flower': { shape: 'oval', width: 450, grid: 'floret', cell: 25, gap: 0.4, edgeCut: 40, edgeBladesFree: true, minHeight: 10, maxHeight: 41, heightFreq: 0.9, heightPhase: 0.92, heightAngle: 214, tipCut: 0.06, concavity: -0.35, twistFreq: 2.1, dirPattern: 'radial', dirFreq: 1, reach: 1.11, colorMode: 'rings', colorCount: 6, colorFreq: 1.8, colorAngle: 228, palette: ['#a8a8a8', '#ffffff', '#707070', '#111111', '#dcdcdc', '#3a3a3a'], seed: 22971, tileThickness: 2.5, tileColor: '#b0b0b0', screws: 4, connectors: 1, lightweight: false, rimWidth: 3.5, spokeWidth: 3.5, boardThickness: 6, boardMargin: 20, wood: 'black', material: 'petg' },
+  'Square ring': { width: 640, height: 640, grid: 'square', cell: 35, gap: 0.5, minHeight: 4, maxHeight: 30, heightFreq: 1.05, heightPhase: 0.49, heightAngle: 182, bladeSize: 0.99, tipCut: 0.95, twistPattern: 'noise', twistFreq: 2.1, dirPattern: 'radial', dirTwist: -1.85, dirFreq: 1.3, reach: 0.88, colorFreq: 3.4, colorAngle: 159, palette: ['#2b1b3d', '#7a2e4f', '#d1495b', '#ed7f4f', '#f6c06b', '#fbe7c6'], seed: 22971, tileThickness: 2.9, tileColor: '#bfbbbb', screws: 4, rimWidth: 3.5, spokeWidth: 3.5, boardThickness: 6, boardMargin: 20, wood: 'black' },
   'Greenwall': { shape: 'oval', width: 800, height: 500, cell: 35, gap: 0.5, edgeCut: 14, minHeight: 5, maxHeight: 25, heightFreq: 2.5, tipCut: 0.04, concavity: 0.75, dirPattern: 'radial', reach: 1.2, colorMode: 'rings', colorCount: 2, colorFreq: 2.5, palette: ['#03494a', '#0f7173', '#f05d5e', '#f9a387', '#fde8d7', '#272932'], tileThickness: 3, tileColor: '#ababab', board: true, boardThickness: 6, boardMargin: 30, wood: 'pine' },
-  'Venom': { shape: 'oval', width: 500, height: 650, gap: 0.5, minHeight: 30, maxHeight: 100, heightPattern: 'noise', heightFreq: 1.35, bladeWidth: 1, tipCut: 0.015, concavity: 2.05, dirPattern: 'flow', dirAngle: 270, dirFreq: 0.65, reach: 1.35, colorFreq: 2.5, palette: ['#101014', '#101116', '#2f2f3d', '#050507', '#050507', '#050507'], seed: 19, tileThickness: 3, tileColor: '#050505', boardThickness: 6, boardMargin: 30, wood: 'pine' },
-  'Ocean flow': { bladeShape: 'base', bladeSize: 1, shape: 'rect', width: 900, height: 450, cell: 50, heightPattern: 'waves', heightFreq: 1.2, heightAngle: 15, dirPattern: 'flow', dirFreq: 1.1, colorMode: 'height', colorCount: 4, palette: ['#0b2545', '#13315c', '#2f6fae', '#e8f1f2', '#1f8a6e', '#232323'], reach: 1.35, bladeWidth: 0.35, minHeight: 4, maxHeight: 30 },
-  'Dunes': { bladeShape: 'base', bladeSize: 1, shape: 'arch', width: 450, height: 650, heightPattern: 'noise', heightFreq: 1.4, dirPattern: 'downhill', colorMode: 'height', colorCount: 3, palette: ['#c97b3c', '#e9c58f', '#f6efe3', '#232323', '#1f8a6e', '#1d3fbf'], reach: 1.1, bladeWidth: 0.8, minHeight: 3, maxHeight: 28 },
+  'Venom': { shape: 'oval', width: 500, height: 650, gap: 0.5, minHeight: 30, maxHeight: 100, heightPattern: 'noise', heightFreq: 1.35, tipCut: 0.015, concavity: 2.05, dirPattern: 'flow', dirAngle: 270, dirFreq: 0.65, reach: 1.35, colorFreq: 2.5, palette: ['#101014', '#101116', '#2f2f3d', '#050507', '#050507', '#050507'], seed: 19, tileThickness: 3, tileColor: '#050505', boardThickness: 6, boardMargin: 30, wood: 'pine' },
+  'Ocean flow': { bladeSize: 1, shape: 'rect', width: 900, height: 450, cell: 50, heightPattern: 'waves', heightFreq: 1.2, heightAngle: 15, dirPattern: 'flow', dirFreq: 1.1, colorMode: 'height', colorCount: 4, palette: ['#0b2545', '#13315c', '#2f6fae', '#e8f1f2', '#1f8a6e', '#232323'], reach: 1.35, minHeight: 4, maxHeight: 30 },
+  'Dunes': { bladeSize: 1, shape: 'arch', width: 450, height: 650, heightPattern: 'noise', heightFreq: 1.4, dirPattern: 'downhill', colorMode: 'height', colorCount: 3, palette: ['#c97b3c', '#e9c58f', '#f6efe3', '#232323', '#1f8a6e', '#1d3fbf'], reach: 1.1, minHeight: 3, maxHeight: 28 },
 };
 
 // ---------- state ----------
@@ -65,20 +64,11 @@ const SECTIONS = [
     { k: 'edgeBladesFree', t: 'check', label: 'Blades may grow past the cut', show: () => S.edgeCut > 0 },
   ]],
   ['Base plate', [
-    { k: 'baseShape', t: 'select', label: 'Shape', options: opts(BASE_SHAPES) },
-    { k: 'base', t: 'range', label: 'Thickness (mm)', min: 0.6, max: 8, step: 0.2, show: () => S.baseShape !== 'none' },
-    { k: 'baseSize', t: 'range', label: 'Size', min: 0.4, max: 1, step: 0.01, show: () => S.baseShape !== 'none' },
-    { k: 'baseSides', t: 'range', label: 'Sides', min: 3, max: 12, step: 1, show: () => S.baseShape === 'polygon' },
-    { k: 'baseRotate', t: 'range', label: 'Rotation (°)', min: 0, max: 360, step: 1, show: () => S.baseShape === 'polygon' },
+    { k: 'base', t: 'range', label: 'Thickness (mm)', min: 0.6, max: 8, step: 0.2 },
+    { k: 'baseSize', t: 'range', label: 'Size', min: 0.4, max: 1, step: 0.01 },
   ]],
   ['Blade shape', [
-    { k: 'bladeShape', t: 'select', label: 'Footprint', options: opts(BLADE_SHAPES) },
-    { k: 'bladeSides', t: 'range', label: 'Sides / points', min: 3, max: 12, step: 1, show: () => ['polygon', 'star'].includes(S.bladeShape) },
-    { k: 'starInner', t: 'range', label: 'Star depth', min: 0.1, max: 0.95, step: 0.01, show: () => S.bladeShape === 'star' },
-    { k: 'customShape', t: 'shapeEditor', label: '' },
     { k: 'bladeSize', t: 'range', label: 'Footprint size', min: 0.3, max: 1, step: 0.01 },
-    { k: 'bladeWidth', t: 'range', label: 'Width', min: 0, max: 1, step: 0.01, show: () => S.bladeShape !== 'base' },
-    { k: 'bladeRotate', t: 'range', label: 'Rotation (°)', min: 0, max: 360, step: 1, show: () => S.bladeShape !== 'base' },
     { k: 'tipCut', t: 'range', label: 'Tip cut', min: 0, max: 0.95, step: 0.01 },
     { k: 'concavity', t: 'range', label: 'Concavity', min: -1, max: 3, step: 0.05 },
   ]],
@@ -179,9 +169,17 @@ function isVenom() {
     JSON.stringify(S[k]) === JSON.stringify(want[k])) && !imageEl;
 }
 
+// Settings that no longer exist (removed options): dropped when a design loads
+const OBSOLETE = ['gravity', 'bladeShape', 'bladeSides', 'starInner', 'bladeRotate', 'bladeWidth', 'customShape', 'baseShape', 'baseSides', 'baseRotate'];
+function withoutObsolete(o) {
+  const out = { ...o };
+  for (const k of OBSOLETE) delete out[k];
+  return out;
+}
+
 function applyPreset(values) {
   requestFit();
-  S = { ...structuredClone(DEFAULTS), ...structuredClone(values) };
+  S = { ...structuredClone(DEFAULTS), ...withoutObsolete(structuredClone(values)) };
   syncControls(); schedule();
 }
 
@@ -275,7 +273,7 @@ function buildControls() {
       sec.querySelector('h2').appendChild(dice);
     }
     for (const c of ctrls) {
-      const row = document.createElement(['range', 'shapeEditor', 'seed', 'palette', 'palettes', 'filaments'].includes(c.t) ? 'div' : 'label');
+      const row = document.createElement(['range', 'seed', 'palette', 'palettes', 'filaments'].includes(c.t) ? 'div' : 'label');
       row.className = 'row';
       const name = document.createElement('span');
       name.className = 'name';
@@ -296,7 +294,7 @@ function buildControls() {
         out.oninput = () => {
           const v = parseFloat(out.value.replace(',', '.'));
           if (!Number.isFinite(v)) return;
-          S[c.k] = c.step >= 1 && Number.isInteger(c.step) && ['bladeSides', 'baseSides', 'colorCount'].includes(c.k) ? Math.round(v) : v;
+          S[c.k] = c.step >= 1 && Number.isInteger(c.step) && c.k === 'colorCount' ? Math.round(v) : v;
           input.value = v;
           refreshVisibility(); schedule();
         };
@@ -369,9 +367,6 @@ function buildControls() {
         input.type = 'color';
         input.className = 'single-color';
         input.oninput = () => { S[c.k] = input.value; schedule(); };
-      } else if (c.t === 'shapeEditor') {
-        input = createShapeEditor();
-        row.classList.add('wide');
       } else if (c.t === 'file') {
         input = document.createElement('input');
         input.type = 'file';
@@ -399,124 +394,6 @@ function syncControls() {
     else if (c.t === 'seed') input.querySelector('input').value = S.seed;
   }
   refreshVisibility();
-}
-
-// ---------- blade shape editor ----------
-// Shows the footprint seen from above (lean points right). In custom mode the
-// points can be dragged, clicking an edge adds a point, double-clicking removes one.
-let editor = null;
-function createShapeEditor() {
-  const wrap = document.createElement('div');
-  wrap.className = 'shape-editor';
-  wrap.innerHTML = `
-    <svg viewBox="-1.25 -1.25 2.5 2.5"></svg>
-    <div class="hint"></div>
-    <textarea rows="2" spellcheck="false" title="Points as x,y pairs (−1…1), separated by spaces. +x is the lean direction."></textarea>
-    <div class="btns"><button type="button" data-a="copy">Edit this shape</button><button type="button" data-a="reset">Reset custom</button></div>`;
-  const svg = wrap.querySelector('svg');
-  const hint = wrap.querySelector('.hint');
-  const ta = wrap.querySelector('textarea');
-  let drag = -1;
-
-  const toLocal = (e) => {
-    const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
-    const q = pt.matrixTransform(svg.getScreenCTM().inverse());
-    let x = q.x, y = -q.y;
-    const r = Math.hypot(x, y);
-    if (r > 1) { x /= r; y /= r; }
-    return [Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000];
-  };
-  const custom = () => S.bladeShape === 'custom';
-  const changed = () => { draw(); schedule(); };
-
-  svg.addEventListener('pointerdown', (e) => {
-    if (!custom()) return;
-    e.preventDefault();
-    const h = e.target.closest('[data-i]');
-    if (h) drag = Number(h.dataset.i);
-    else {
-      // insert on the nearest edge
-      const p = toLocal(e), pts = S.customShape;
-      let best = 0, bd = Infinity;
-      for (let i = 0; i < pts.length; i++) {
-        const a = pts[i], b = pts[(i + 1) % pts.length];
-        const dx = b[0] - a[0], dy = b[1] - a[1];
-        const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
-        const dd = Math.hypot(a[0] + t * dx - p[0], a[1] + t * dy - p[1]);
-        if (dd < bd) { bd = dd; best = i; }
-      }
-      S.customShape = [...pts.slice(0, best + 1), p, ...pts.slice(best + 1)];
-      drag = best + 1;
-      changed();
-    }
-    svg.setPointerCapture(e.pointerId);
-  });
-  svg.addEventListener('pointermove', (e) => {
-    if (drag < 0) return;
-    S.customShape = S.customShape.map((q, i) => (i === drag ? toLocal(e) : q));
-    changed();
-  });
-  svg.addEventListener('pointerup', () => { drag = -1; });
-  svg.addEventListener('dblclick', (e) => {
-    const h = e.target.closest('[data-i]');
-    if (!h || !custom() || S.customShape.length <= 3) return;
-    S.customShape = S.customShape.filter((_, i) => i !== Number(h.dataset.i));
-    changed();
-  });
-  ta.addEventListener('change', () => {
-    const nums = ta.value.split(/[\s;]+/).filter(Boolean).map((pair) => pair.split(',').map(Number));
-    if (nums.length >= 3 && nums.every((p) => p.length === 2 && p.every(Number.isFinite))) {
-      S.customShape = nums;
-      S.bladeShape = 'custom';
-      syncControls(); changed();
-    } else draw();
-  });
-  wrap.querySelector('.btns').addEventListener('click', (e) => {
-    const a = e.target.dataset.a;
-    if (a === 'copy') {
-      S.customShape = rawBladeOutline(S).map(([x, y]) => [Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000]);
-      S.bladeShape = 'custom';
-    } else if (a === 'reset') {
-      S.customShape = structuredClone(DEFAULT_CUSTOM);
-      S.bladeShape = 'custom';
-    } else return;
-    e.preventDefault();
-    syncControls(); changed();
-  });
-
-  function draw() {
-    const pts = custom() ? S.customShape : S.bladeShape === 'base' ? rawBladeOutline(S) : bladeOutline(S);
-    const bad = custom() && selfIntersects(pts);
-    const poly = pts.map(([x, y]) => `${x},${-y}`).join(' ');
-    const fin = custom() ? bladeOutline(S).map(([x, y]) => `${x},${-y}`).join(' ') : '';
-    svg.innerHTML = `
-      <circle r="1" class="limit"/>
-      <line x1="0" y1="0" x2="1.15" y2="0" class="axis"/><path d="M1.15,0 l-0.1,-0.05 v0.1z" class="axis-head"/>
-      ${fin && !bad ? `<polygon points="${fin}" class="final"/>` : ''}
-      <polygon points="${poly}" class="${bad ? 'shape bad' : 'shape'}"/>
-      ${custom() ? pts.map(([x, y], i) => `<circle data-i="${i}" cx="${x}" cy="${-y}" r="0.06" class="handle"/>`).join('') : ''}`;
-    hint.textContent = bad
-      ? 'The outline crosses itself; move a point so it does not.'
-      : S.bladeShape === 'base'
-        ? 'Each blade starts on the base outline of its piece. Footprint size 1 = right on the base edges.'
-        : custom()
-        ? 'Drag points, click an edge to add one, double-click a point to remove it. Arrow = lean direction.'
-        : 'Footprint seen from above. Arrow = lean direction. "Edit this shape" makes it a custom shape you can drag.';
-    if (document.activeElement !== ta) ta.value = (custom() ? S.customShape : rawBladeOutline(S)).map(([x, y]) => `${+x.toFixed(3)},${+y.toFixed(3)}`).join(' ');
-  }
-  editor = { draw };
-  return wrap;
-}
-
-function selfIntersects(pts) {
-  const n = pts.length;
-  const cr = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
-    if (j === i + 1 || (i === 0 && j === n - 1)) continue;
-    const a = pts[i], b = pts[(i + 1) % n], c = pts[j], d = pts[(j + 1) % n];
-    if (cr(a, b, c) * cr(a, b, d) < 0 && cr(c, d, a) * cr(c, d, b) < 0) return true;
-  }
-  return false;
 }
 
 function refreshVisibility() {
@@ -845,7 +722,6 @@ function regenerate() {
   const sampler = imageEl ? createImageSampler(imageEl, S.width, S.height) : null;
   const t0 = performance.now();
   layout = buildLayout(S, sampler);
-  editor?.draw();
   syncBoardBtn?.();
   if (tiles) { tiles.sections.forEach((cs) => cs.delete()); tiles.holes.forEach((h) => h && h.delete()); tiles = null; }
   if (S.mount && Wasm && layout.pieces.length) {
@@ -991,7 +867,7 @@ document.getElementById('loadProject').onchange = async (e) => {
   if (!f) return;
   const data = JSON.parse(await f.text());
   const { image, ...rest } = data;
-  S = { ...structuredClone(DEFAULTS), ...rest };
+  S = { ...structuredClone(DEFAULTS), ...withoutObsolete(rest) };
   requestFit();
   if (image) setImage(image); else { imageEl = null; imageDataURL = null; }
   syncControls(); schedule();
@@ -1132,12 +1008,12 @@ setInterval(() => { try { localStorage.setItem('wallart', JSON.stringify(S)); } 
 const START_PRESET = 'Mountain landscape';
 let saved = null;
 try { saved = JSON.parse(localStorage.getItem('wallart') || 'null'); } catch {}
-S = saved ? { ...S, ...saved } : { ...structuredClone(DEFAULTS), ...structuredClone(PRESETS[START_PRESET]) };
+S = saved ? { ...S, ...withoutObsolete(saved) } : { ...structuredClone(DEFAULTS), ...structuredClone(PRESETS[START_PRESET]) };
 // Opened from the gallery: show that design once
 try {
   const open = JSON.parse(localStorage.getItem('wallart-open') || 'null');
   localStorage.removeItem('wallart-open');
-  if (open && typeof open === 'object') { delete open.hasImage; delete open.fileName; delete open.priceEstimate; S = { ...structuredClone(DEFAULTS), ...open }; }
+  if (open && typeof open === 'object') { delete open.hasImage; delete open.fileName; delete open.priceEstimate; S = { ...structuredClone(DEFAULTS), ...withoutObsolete(open) }; }
 } catch {}
 // Phones: start without the scale figure so the art fills the small view
 // (the Human button brings it back)

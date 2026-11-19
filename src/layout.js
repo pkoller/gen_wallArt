@@ -1,6 +1,6 @@
 // Grid layout, shape masks, per-piece parameters and the no-touch check.
 import { createFields } from './fields.js';
-import { bladeOutline, baseOutline, baseThickness, pointInPolygon, snapBaseSettings, ccw, DEFAULT_CUSTOM,
+import { baseOutline, baseThickness, pointInPolygon, ccw,
   insetConvex, clipConvex, polygonArea, polygonCentroid, edgeDistance } from './shapes.js';
 import { gridCells } from './tilings.js';
 
@@ -14,11 +14,8 @@ export const DEFAULTS = {
   edgeCut: 0,           // mm: trim the outer pieces along the outline moved this far inward (0 = off)
   edgeBladesFree: false, // with an edge cut: trimmed pieces keep their original tip (blade rises from the cut base to it)
   // base plate
-  baseShape: 'cell',    // cell | circle | polygon | blade | none
   base: 2,              // base plate thickness, mm
   baseSize: 1,          // 0.4..1 of the cell
-  baseSides: 6,
-  baseRotate: 0,
   // surface
   minHeight: 6,
   maxHeight: 32,
@@ -30,18 +27,12 @@ export const DEFAULTS = {
   centerX: 0,
   centerY: 0,
   // blade
-  bladeShape: 'base',   // base (snap to base) | triangle | polygon | star | circle | custom
-  bladeSides: 5,
-  starInner: 0.45,
-  bladeRotate: 0,
   bladeSize: 1,         // footprint size; 1 = touches the cell edge (or the base edge when snapped)
-  bladeWidth: 0.55,     // squash across the lean direction
   tipCut: 0,
   concavity: 0,         // side profile: 0 straight, >0 hollow, <0 bulging
   twistAngle: 0,        // degrees the blade turns from bottom to top
   twistPattern: 'uniform',
   twistFreq: 1.5,            // 0 = sharp tip, 0.9 = flat top almost as big as the footprint
-  customShape: DEFAULT_CUSTOM,
   dirPattern: 'swirl',
   dirAngle: 0,
   dirTwist: 0,
@@ -159,14 +150,10 @@ const toLean = (pts, theta) => {
 // Blade footprint in mm, lean frame (+x = lean), CCW.
 export function bladeFootprint(s, p) {
   if (p.foot) return p.foot;
-  if (s.bladeShape === 'base') {
-    // follow this piece's base outline (trimmed on cut edge pieces), turned into the lean frame
-    const k = s.bladeSize;
-    const src = p.snapClip || baseOutline(snapBaseSettings(s), p.theta, p.cell);
-    return ccw(toLean(src, p.theta).map(([x, y]) => [x * k, y * k]));
-  }
-  const foot = bladeOutline(s).map(([x, y]) => [x * p.rho, y * p.rho]);
-  return p.cut ? clipConvex(foot, toLean(p.cut, p.theta)) : foot;
+  // follow this piece's base outline (trimmed on cut edge pieces), turned into the lean frame
+  const k = s.bladeSize;
+  const src = p.snapClip || baseOutline(s, p.theta, p.cell);
+  return ccw(toLean(src, p.theta).map(([x, y]) => [x * k, y * k]));
 }
 
 // Highest point of piece q's blade above panel point (X, Y), or -Infinity.
@@ -338,7 +325,7 @@ export function buildLayout(s, image) {
           const fullBase = baseOutline(s, theta, cell);
           p.baseClip = fullBase ? clipConvex(fullBase, rel) : null;
           if (p.baseClip && p.baseClip.length < 3) { dropped++; continue; }
-          p.snapClip = clipConvex(baseOutline(snapBaseSettings(s), theta, cell), rel);
+          p.snapClip = clipConvex(baseOutline(s, theta, cell), rel);
           // "blades may grow past the cut": the blade rises from the trimmed base
           // to the tip the whole piece would have had
           if (s.edgeBladesFree) p.freeBlade = true;

@@ -3,7 +3,7 @@
 // well. The big Randomize button starts from the default preset and rolls
 // every block here; the small dice next to a heading rolls just that block.
 // Not here, so never randomized: back & mounting, scale figure, printing.
-// The blade footprint always snaps to the base.
+// The base is always the grid cell and the blade footprint always snaps to it.
 import { GRIDS } from './tilings.js';
 import { BOARD_SHAPES, WOODS } from './board.js';
 
@@ -27,18 +27,11 @@ export const RANDOM_BLOCKS = {
       edgeBladesFree: false,
     };
   },
-  'Base plate': () => {
-    const baseShape = pick(['cell', 'cell', 'cell', 'cell', 'circle', 'polygon']);
-    return {
-      baseShape,
-      base: range(1.6, 3, 0.2),
-      baseSize: baseShape === 'cell' ? range(0.9, 1) : range(0.85, 1),
-      baseSides: range(3, 8, 1),
-      baseRotate: range(0, 360, 1),
-    };
-  },
+  'Base plate': () => ({
+    base: range(1.6, 3, 0.2),
+    baseSize: range(0.9, 1),
+  }),
   'Blade shape': () => ({
-    bladeShape: 'base',
     bladeSize: range(0.8, 1),
     tipCut: range(0, 0.06),
     concavity: chance(0.75) ? range(0, 1.8, 0.05) : range(-0.4, 0, 0.05),

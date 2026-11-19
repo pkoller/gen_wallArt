@@ -18,10 +18,10 @@ Everything runs client-side. There is no server, account or build step.
   - height: rings, waves, ripple, dome, ramp, noise, spiral, image
   - lean: fixed, radial, inward, swirl, flow, follow the surface, random
   - colour: by height, rings, stripes, noise, direction, random, image
-- **Blade shapes:** snap to base (default), triangle, polygon, star, cone, or a custom
-  shape drawn in the editor; tip cut for flat tops. Blades that would touch a
-  neighbour are shortened automatically.
-- **Base plates:** grid cell, circle, polygon, same as blade, or none.
+- **Blades and base plates:** every base plate is its grid cell (thickness and
+  size adjustable) and every blade starts right on it (footprint size), with a
+  tip cut for flat tops and concavity for hollow or bulging sides. Blades that
+  would touch a neighbour are shortened automatically.
 - **Palettes:** 12 built-in palettes plus your own colours. Save your own presets;
   the four built-in presets are locked.
 - **Print kit (.zip):**
