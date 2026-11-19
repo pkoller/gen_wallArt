@@ -200,7 +200,7 @@ privacy notice (Datenschutzerklärung) and, if it is commercial, an imprint.
 | `functions/api/export.js` | Cloudflare Pages Function: anonymous export counter (D1) |
 | `functions/api/exports.js`, `server/` | Owner-only gallery data, Access token check, table setup |
 | `functions/api/request.js` | Print request form: Turnstile check, daily caps, email (Resend or Web3Forms) |
-| `src/pricing.js` | Estimated price shown next to the button: all rates in one place |
+| `src/pricing.js` | Estimated price and production time shown next to the button: all rates in one place; `printing` picks your own printer, a print farm, or `auto` (the farm for big panels) |
 | `src/randomize.js` | Randomize: per block (the small dice) or all blocks from the default preset |
 | `gallery/` | Owner's gallery of exported designs |
 | `src/filename.js` | Suggested file names for Save (colours, pieces, panel shape) |

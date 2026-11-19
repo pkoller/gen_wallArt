@@ -770,7 +770,7 @@ function regenerate() {
   lastStats = { pieces: layout.pieces.length, plates: plates.length, grams: est.grams };
   lastPrice = estimatePrice(S, lastStats);
   document.getElementById('priceRange').textContent = `${formatPrice(lastPrice.low)} – ${formatPrice(lastPrice.high)}`;
-  document.getElementById('priceRange').title = `about ${Math.round(lastPrice.hours)} printer hours, ready in about ${lastPrice.weeks} weeks`;
+  document.getElementById('priceRange').title = `${lastPrice.printing === 'farm' ? 'printed by a print farm' : `about ${Math.round(lastPrice.hours)} printer hours`}, ready in about ${lastPrice.weeks} weeks`;
   const shallow = S.mount && S.clickMount ? layout.pieces.filter((p) => socketTooShallow(S, p)).length : 0;
   const counts = Array.from({ length: S.colorCount }, (_, c) => layout.pieces.filter((p) => p.color === c).length);
   statsEl.innerHTML = `
@@ -981,7 +981,7 @@ reqBtn.onclick = async () => {
     <b>${S.width} × ${S.height} mm</b><br>
     ${lastStats.pieces} pieces · about ${fmtGrams(lastStats.grams)}<br>
     ${colours}${S.board ? ` · ${WOODS[S.wood]?.name || S.wood} board` : ''}
-    ${lastPrice ? `<br>Estimated <b>${formatPrice(lastPrice.low)} – ${formatPrice(lastPrice.high)}</b> incl. shipping<br>About ${Math.round(lastPrice.hours)} printer hours: ready in about ${lastPrice.weeks} weeks` : ''}
+    ${lastPrice ? `<br>Estimated <b>${formatPrice(lastPrice.low)} – ${formatPrice(lastPrice.high)}</b> incl. shipping<br>${lastPrice.printing === 'farm' ? 'Ready' : `About ${Math.round(lastPrice.hours)} printer hours: ready`} in about ${lastPrice.weeks} weeks` : ''}
     ${imageDataURL ? '<br><span class="warn">Your photo is not sent; we will ask you for it.</span>' : ''}`;
   setReqMsg('');
   reqSend.disabled = false;

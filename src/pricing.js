@@ -11,11 +11,25 @@ export const PRICING = {
   boardMinutes: 40,       // cut, finish and mount the wooden board
   packMinutes: 30,        // packing: a base time...
   packMinutesPerKg: 15,   // ...plus this per kg of print (big panels need a big, careful box)
-  // printer: its time is the real limit, a big panel keeps it busy for weeks
+  // Who prints the pieces:
+  //   'own'  your printer (its time is the real limit, a big panel keeps it busy for weeks)
+  //   'farm' a print farm prints the plates of the kit and ships them to you
+  //   'auto' your printer for small panels, the farm when yours would be busy
+  //          longer than farmAboveHours
+  printing: 'own',
+  farmAboveHours: 120,
+  // own printer
   gramsPerHour: 13,       // print speed for these small, detailed pieces
   printerPerHour: 9,      // per printer hour: wear, upkeep, watching it, jobs it cannot run meanwhile
   filamentPerKg: 30,      // silk / special filaments, incl. waste
   wastage: 1.15,          // purge, failed prints
+  // print farm (bulk FDM, by the plate; get a real quote and put its numbers here)
+  farmPerGram: 0.18,      // printing incl. filament, per gram (bulk farms: about 0.10 - 0.20)
+  farmMinOrder: 40,       // minimum order value
+  farmShipping: 20,       // plates shipped from the farm to you
+  farmOrderMinutes: 30,   // export the plates, order, check the delivery
+  farmMinutesPerPlate: 4, // unpack a plate and sort its pieces (instead of minutesPerPlate)
+  farmLeadDays: 7,        // order to delivery at your place
   // production time shown to the customer
   printers: 1,
   printHoursPerDay: 12,   // on average: plate changes, failed prints, nights, maintenance
@@ -31,26 +45,31 @@ export const PRICING = {
   rangeHigh: 1.15,
 };
 
-// { low, high, total, hours, weeks, parts } in PRICING.currency
+// { low, high, total, hours, weeks, printing, parts } in PRICING.currency.
+// printing: 'own' or 'farm', what this estimate assumes (P.printing 'auto' picks one).
 export function estimatePrice(s, { grams, plates, pieces }, P = PRICING) {
   const m = s.board ? s.boardMargin || 0 : 0;
   const w = s.width + 2 * m, h = s.height + 2 * m;
   const kg = grams / 1000;
-  const printHours = grams / P.gramsPerHour + (plates * 10) / 60;
-  const workHours = (P.setupMinutes + plates * P.minutesPerPlate + pieces * P.minutesPerPiece
-    + (s.board ? P.boardMinutes : 0) + P.packMinutes + kg * P.packMinutesPerKg) / 60;
+  const printHours = grams / P.gramsPerHour + (plates * 10) / 60; // on your own printer
+  const printing = P.printing === 'auto' ? (printHours > P.farmAboveHours ? 'farm' : 'own') : P.printing === 'farm' ? 'farm' : 'own';
+  const farm = printing === 'farm';
+  const workHours = (P.setupMinutes + (farm ? P.farmOrderMinutes + plates * P.farmMinutesPerPlate : plates * P.minutesPerPlate)
+    + pieces * P.minutesPerPiece + (s.board ? P.boardMinutes : 0) + P.packMinutes + kg * P.packMinutesPerKg) / 60;
   const parts = {
     work: workHours * P.hourlyRate,
-    printer: printHours * P.printerPerHour,
-    filament: kg * P.filamentPerKg * P.wastage,
+    ...(farm
+      ? { farm: Math.max(P.farmMinOrder, grams * P.farmPerGram) + P.farmShipping }
+      : { printer: printHours * P.printerPerHour, filament: kg * P.filamentPerKg * P.wastage }),
     board: s.board ? Math.max(P.boardMin, (w / 1000) * (h / 1000) * P.boardPerM2) : 0,
     shipping: P.shipping.find(([len]) => Math.max(w, h) + 60 <= len)[1] + kg * P.shippingPerKg,
   };
   const total = Object.values(parts).reduce((a, b) => a + b, 0);
   const step = total < 300 ? 5 : total < 2000 ? 10 : 50;
   const round = (v) => Math.round(v / step) * step;
-  const weeks = Math.max(1, Math.ceil(printHours / (P.printers * P.printHoursPerDay) / 7 + P.extraWeeks));
-  return { low: round(total * P.rangeLow), high: round(total * P.rangeHigh), total, hours: printHours, workHours, weeks, parts };
+  const printWeeks = farm ? P.farmLeadDays / 7 : printHours / (P.printers * P.printHoursPerDay) / 7;
+  const weeks = Math.max(1, Math.ceil(printWeeks + P.extraWeeks));
+  return { low: round(total * P.rangeLow), high: round(total * P.rangeHigh), total, hours: printHours, workHours, weeks, printing, parts };
 }
 
 export function formatPrice(n, P = PRICING) {
