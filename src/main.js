@@ -715,6 +715,25 @@ function overhangWarning(L) {
   const nums = list.slice(0, 8).map((o) => o.n).join(', ') + (list.length > 8 ? ', …' : '');
   return `<div class="overhang ${err ? 'err' : 'warn'}" role="alert"><b>${err ? '⛔ Strong overhangs' : '⚠ Overhangs'}:</b> ${list.length} piece${list.length > 1 ? 's' : ''} lean out more than 45° (worst ${L.overhangWorst.toFixed(1)} mm too far: piece ${nums}). ${err ? 'They will not print cleanly without supports.' : 'They may need supports.'} Less lean, twist or concavity, or more height, fixes it.</div>`;
 }
+// Final no-touch check on the finished blades. It runs right after the picture
+// is drawn, so moving a slider stays quick; its warning pops in when it is done.
+let touchTimer = 0;
+function touchWarning(list) {
+  if (!list.length) return '';
+  const nums = list.slice(0, 8).join(', ') + (list.length > 8 ? ', …' : '');
+  return `<div class="overhang err" role="alert"><b>⛔ Blades touch:</b> ${list.length} piece${list.length > 1 ? 's' : ''} still touch a neighbour (piece ${nums}). Less lean or twist, a smaller footprint or a bigger gap fixes it.</div>`;
+}
+function checkTouches(L) {
+  clearTimeout(touchTimer);
+  touchTimer = setTimeout(() => {
+    if (layout !== L || !L.touchCheck) return;
+    const list = L.touchCheck();
+    const box = document.getElementById('touchWarn');
+    if (!box || !list.length) return;
+    box.innerHTML = touchWarning(list);
+    document.getElementById('statsOpen').classList.add('alert', 'alert-err');
+  }, 30);
+}
 // The details box can be closed; on phones it starts closed.
 {
   let hidden = window.matchMedia('(max-width: 760px)').matches;
@@ -754,6 +773,7 @@ function regenerate() {
   const shallow = S.mount && S.clickMount ? layout.pieces.filter((p) => socketTooShallow(S, p)).length : 0;
   const counts = Array.from({ length: S.colorCount }, (_, c) => layout.pieces.filter((p) => p.color === c).length);
   statsEl.innerHTML = `
+    <div id="touchWarn"></div>
     ${overhangWarning(layout)}
     <div><b>${layout.pieces.length}</b> pieces</div>
     <div><b>${plates.length}</b> plates</div>
@@ -762,12 +782,14 @@ function regenerate() {
     ${tiles ? `<div><b>${tiles.plan.tiles.length}</b> wall tiles · ${tiles.plan.tiles.reduce((a, t) => a + t.screws.length, 0)} screws · ${tiles.plan.connectors.length} connectors${tiles.plan.keyhole ? ' · keyhole' : ''}</div>` : ''}
     ${layout.freeBlades ? `<div class="warn">${layout.freeBlades} edge blades overhang their trimmed base by more than 45°: print those with supports</div>` : ''}
     ${layout.trimmed || layout.dropped ? `<div>${layout.trimmed} edge pieces trimmed${layout.dropped ? `, ${layout.dropped} slivers left out` : ''}</div>` : ''}
-    ${layout.shortened ? `<div class="warn">${layout.shortened} blades shortened so nothing touches</div>` : ''}
-    ${layout.untwisted ? `<div class="warn">${layout.untwisted} twists reduced so nothing touches</div>` : ''}
+    ${layout.shortened ? `<div class="warn">${layout.shortened} blades lean less so they do not touch a neighbour</div>` : ''}
+    ${layout.untwisted ? `<div class="warn">${layout.untwisted} blades twist less so they do not touch a neighbour</div>` : ''}
+    ${layout.cutLimited ? `<div>${layout.cutLimited} edge blades lean or twist less to stay inside the edge cut</div>` : ''}
     ${shallow ? `<div class="warn">${shallow} thin pieces get a small boss behind the click socket (raise min height to avoid)</div>` : ''}
     ${S.mount && !Wasm ? '<div class="warn">Solid modelling library did not load: tiles and back numbers are off</div>' : ''}
     <div class="muted">${ms.toFixed(0)} ms</div>`;
   if (!mapEl.hidden) showMap();
+  checkTouches(layout);
 }
 
 // ---------- map view ----------

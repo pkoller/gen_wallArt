@@ -170,6 +170,7 @@ body:not(.stats-hidden) .stats-open, body.stats-hidden #stats { display: none; }
 
 /* overhang warning: first line of the details box */
 #statsBody .overhang { flex-basis: 100%; padding: 6px 9px; border-radius: 7px; line-height: 1.35; }
+#touchWarn { display: contents; }
 #statsBody .overhang.warn { background: #fff4e0; color: #8a4b00; }
 #statsBody .overhang.err { background: #fde8e6; color: #b42318; }
 .stats-open.alert { background: #fff4e0; color: #8a4b00; }

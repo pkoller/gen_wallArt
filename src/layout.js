@@ -242,14 +242,13 @@ function fitInsideCut(s, p) {
     if (tw && (leanOk || p.L <= 0.3)) {
       p.twist *= 0.8;
       if (Math.abs(p.twist) < 0.01) p.twist = 0;
-      p.untwisted = true;
     } else {
       p.L *= 0.85;
       if (p.L < 0.3) p.L = 0;
-      p.shortened = true;
     }
   }
   if (!inside()) { p.L = 0; p.twist = 0; changed = true; }
+  if (changed) p.cutLimited = true;
   return changed;
 }
 
@@ -343,7 +342,7 @@ export function buildLayout(s, image) {
       p.Lwant = s.reach * (d / 2) * s.bladeSize;
       // radial / inward / swirl have no direction at their centre: a piece sitting
       // right on the pattern centre stands upright
-      if (CENTRED.includes(s.dirPattern) && Math.hypot(x - s.centerX * half, y - s.centerY * half) < pitch * 0.3) {
+      if (CENTRED.includes(s.dirPattern) && Math.hypot(x - (s.dirCenterX || 0) * half, y - (s.dirCenterY || 0) * half) < pitch * 0.3) {
         p.Lwant = 0;
         p.centre = true;
       }
@@ -359,7 +358,6 @@ export function buildLayout(s, image) {
       if (p.freeBlade) p.overhangsBase = p.L > mFront * (1 - cTop) + maxFrontShift(s, h) + 0.01;
       // with an edge cut, no part of a blade may reach over the cut line
       if (rel && !s.edgeBladesFree) { p.rel = rel; fitInsideCut(s, p); }
-      p.shortened = p.L < p.Lwant - 1e-6;
       pieces.push(p);
     }
   }
@@ -380,67 +378,95 @@ export function buildLayout(s, image) {
     if (!hash.has(k)) hash.set(k, []);
     hash.get(k).push(p);
   }
+  const nbOf = new Map();
   for (const p of pieces) {
-    p.nb = [];
+    const nb = [];
+    nbOf.set(p, nb);
     const bx = Math.floor(p.x / bucket), by = Math.floor(p.y / bucket);
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       for (const q of hash.get(keyOf(bx + dx, by + dy)) || []) {
-        if (q !== p && Math.hypot(q.x - p.x, q.y - p.y) < p.R + q.R + 0.15 * pitch) p.nb.push(q);
+        if (q !== p && Math.hypot(q.x - p.x, q.y - p.y) < p.R + q.R + 0.15 * pitch) nb.push(q);
       }
     }
   }
 
-  // No-touch check: sample the side surfaces of every blade that reaches out of
-  // its own footprint and shorten its lean until it clears all neighbours.
+  // No-touch: every blade is first laid out with all its lean and twist. Then
+  // all blades are checked against their neighbours as they are at that moment;
+  // only the ones that touch lean (or, when upright, twist) a little less, and
+  // the check runs again on those and their neighbours. Last, every corrected
+  // blade grows back as far as it can without touching, so none ends up
+  // shorter than it has to be.
   const zb = baseThickness(s);
-  const T_STEPS = 6;
-  function collides(p) {
-    if (p.L <= 1e-6 && !p.twist) return false; // stays over its own footprint
+  const baseOf = new Map(pieces.map((q) => [q, q.baseClip || baseOutline(s, q.theta, q.cell)]));
+  // First neighbour that p's blade touches, or null. Samples p's side surface
+  // (footprint points carried up the loft with its lean, twist, tip cut and
+  // concavity) where it leaves its own cell and tests each point against the
+  // neighbours' real blades and base plates (only: just that one). dense: every
+  // footprint point and edge middle at 12 levels; otherwise up to 12 points at 6.
+  function touching(p, dense = true, only = null) {
+    if (p.L <= 1e-6 && !p.twist) return null; // stays over its own footprint
     const foot = p.foot;
-    const step = Math.max(1, Math.floor(foot.length / 12));
+    const pts = dense
+      ? foot.flatMap((a, k) => { const b = foot[(k + 1) % foot.length]; return [a, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]]; })
+      : foot.filter((_, k) => k % Math.max(1, Math.floor(foot.length / 12)) === 0);
+    const LEVELS = dense ? 12 : 6;
     const cs = Math.cos(p.theta), sn = Math.sin(p.theta);
-    for (let k = 0; k < foot.length; k += step) {
-      const [bx, by] = foot[k];
-      for (let ti = 1; ti <= T_STEPS; ti++) {
-        const t = ti / T_STEPS;
+    for (const [bx, by] of pts) {
+      for (let ti = 1; ti <= LEVELS; ti++) {
+        const t = ti / LEVELS;
         const [lx, ly] = loftPoint(s, p, t, bx, by);
-        if (Math.hypot(lx, ly) <= p.inR) continue;
-        const X = p.x + lx * cs - ly * sn, Y = p.y + lx * sn + ly * cs;
+        const dx = lx * cs - ly * sn, dy = lx * sn + ly * cs;
+        if (pointInPolygon(dx, dy, p.cell)) continue; // still over its own piece
+        const X = p.x + dx, Y = p.y + dy;
         const Z = zb + profile(s, t) * p.h;
-        for (const q of p.nb) {
+        for (const q of only ? [only] : nbOf.get(p)) {
+          const r = Math.hypot(X - q.x, Y - q.y);
+          if (r > q.extR && r > q.R) continue; // out of reach of q's blade and base
           let top = bladeTopZ(s, q, X, Y);
-          if (zb > 0 && Math.hypot(X - q.x, Y - q.y) <= q.R + s.gap) top = Math.max(top, zb);
-          if (top > -Infinity && Z < top + CLEARANCE) return true;
+          if (zb > 0 && r <= q.R && pointInPolygon(X - q.x, Y - q.y, baseOf.get(q))) top = Math.max(top, zb);
+          if (top > -Infinity && Z < top + CLEARANCE) return q;
         }
       }
     }
-    return false;
+    return null;
   }
-  for (let pass = 0; pass < 4; pass++) {
-    let changed = false;
-    for (const p of pieces) {
-      let guard = 0;
-      while (guard++ < 24 && collides(p)) {
-        if (p.L > 0) {
-          p.L *= 0.75;
-          if (p.L < 0.3) p.L = 0;
-          setExt(p);
-          p.shortened = true;
-        } else {
-          // upright but its twisting corners still reach a neighbour: twist less
-          p.twist *= 0.75;
-          if (Math.abs(p.twist) < 0.01) p.twist = 0;
-          p.untwisted = true;
-        }
-        changed = true;
-      }
+  for (const p of pieces) { p.Lfull = p.L; p.twistFull = p.twist; }
+  // settle with the quick check, then let the dense one catch what is left
+  for (const dense of [false, true]) {
+  let check = pieces;
+  for (let round = 0; round < 60 && check.length; round++) {
+    const hit = check.filter((p) => touching(p, dense));
+    for (const p of hit) {
+      if (p.L > 0) { p.L *= 0.8; if (p.L < 0.3) p.L = 0; }
+      else { p.twist *= 0.8; if (Math.abs(p.twist) < 0.01) p.twist = 0; }
+      setExt(p);
     }
-    if (!changed) break;
+    const next = new Set(hit);
+    for (const p of hit) for (const q of nbOf.get(p)) next.add(q);
+    check = hit.length ? [...next] : [];
+  }
+  }
+  // grow back: lean first, then twist, each as far as it goes (binary search)
+  const clear = (p) => !touching(p) && !nbOf.get(p).some((q) => touching(q, true, p));
+  for (const p of pieces) {
+    for (const [k, full] of [['L', p.Lfull], ['twist', p.twistFull]]) {
+      const now = p[k];
+      if (Math.abs(full - now) < 1e-6) continue;
+      const at = (a) => { p[k] = now + (full - now) * a; setExt(p); };
+      at(1);
+      if (clear(p)) continue;
+      let lo = 0, hi = 1;
+      for (let it = 0; it < 4; it++) { const mid = (lo + hi) / 2; at(mid); if (clear(p)) lo = mid; else hi = mid; }
+      at(lo);
+    }
+    p.shortened = p.L < p.Lfull - 1e-3;
+    p.untwisted = Math.abs(p.twist - p.twistFull) > 1e-4;
+    delete p.Lfull; delete p.twistFull;
   }
 
   // Number pieces: top row first, left to right
   pieces.sort((a, b) => (b.j - a.j) || (a.i - b.i));
-  pieces.forEach((p, k) => { p.n = k + 1; delete p.nb; });
+  pieces.forEach((p, k) => { p.n = k + 1; });
 
   // the no-touch pass may have changed lean or twist: re-check the cut line
   for (const p of pieces) if (p.rel && fitInsideCut(s, p)) setExt(p);
@@ -460,6 +486,10 @@ export function buildLayout(s, image) {
     freeBlades: pieces.filter((p) => p.overhangsBase).length,
     shortened: pieces.filter((p) => p.shortened).length,
     untwisted: pieces.filter((p) => p.untwisted).length,
+    cutLimited: pieces.filter((p) => p.cutLimited).length,
+    // final check on the finished blades, denser than the one above; slower,
+    // so the app runs it after the picture is drawn. Pieces that still touch.
+    touchCheck: () => pieces.filter((p) => touching(p, true)).map((p) => p.n),
     steepTwist: pieces.filter((p) => p.steepTwist).length,
     // pieces that overhang more than 45 degrees, worst first: { n, mm }
     overhangs: over.map((p) => ({ n: p.n, mm: p.overhang })),
