@@ -94,7 +94,9 @@ export function createFields(s, image) {
   // Angle in radians (0 = +x / right, CCW positive)
   function direction(u, v, i, j) {
     const base = s.dirAngle * Math.PI / 180;
-    const x = u - cx, y = v - cy;
+    // lean centre: the middle of radial / converge / swirl; slides the flow pattern
+    const dcx = s.dirCenterX || 0, dcy = s.dirCenterY || 0;
+    const x = u - dcx, y = v - dcy;
     switch (s.dirPattern) {
       case 'fixed': return base;
       case 'radial': return Math.atan2(y, x) + base;
@@ -102,7 +104,7 @@ export function createFields(s, image) {
       case 'swirl': return Math.atan2(y, x) + Math.PI / 2 + base + Math.hypot(x, y) * s.dirTwist;
       case 'flow': {
         const e = 0.01, f = s.dirFreq;
-        const n = (a, b) => simplex2.fbm(a * f, b * f, 2);
+        const n = (a, b) => simplex2.fbm((a - dcx) * f, (b - dcy) * f, 2);
         const dx = (n(u + e, v) - n(u - e, v)) / (2 * e);
         const dy = (n(u, v + e) - n(u, v - e)) / (2 * e);
         return Math.atan2(-dx, dy) + base; // curl: perpendicular to gradient

@@ -26,6 +26,8 @@ export const DEFAULTS = {
   heightInvert: false,
   centerX: 0,
   centerY: 0,
+  dirCenterX: 0,         // lean centre (radial, converge, swirl, flow), normalised like the surface centre
+  dirCenterY: 0,
   // blade
   bladeSize: 1,         // footprint size; 1 = touches the cell edge (or the base edge when snapped)
   tipCut: 0,

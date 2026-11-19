@@ -62,6 +62,8 @@ export const RANDOM_BLOCKS = {
     dirTwist: (chance(0.5) ? 1 : -1) * range(0.4, 2, 0.05),
     dirFreq: range(0.5, 1.5, 0.05),
     reach: range(0.6, 1.4),
+    dirCenterX: chance(0.6) ? 0 : range(-0.35, 0.35),
+    dirCenterY: chance(0.6) ? 0 : range(-0.35, 0.35),
   }),
   'Colour': (S, palettes) => ({
     colorMode: pick(['height', 'height', 'rings', 'stripes', 'noise', 'direction', 'random']),

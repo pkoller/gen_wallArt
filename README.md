@@ -16,7 +16,8 @@ Everything runs client-side. There is no server, account or build step.
   the same piece size.
 - **Patterns:**
   - height: rings, waves, ripple, dome, ramp, noise, spiral, image
-  - lean: fixed, radial, inward, swirl, flow, follow the surface, random
+  - lean: fixed, radial, inward, swirl, flow, follow the surface, random (radial,
+    inward and swirl turn around their own lean centre; it also slides the flow)
   - colour: by height, rings, stripes, noise, direction, random, image
 - **Blades and base plates:** every base plate is its grid cell (thickness and
   size adjustable) and every blade starts right on it (footprint size), with a

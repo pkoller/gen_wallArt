@@ -94,6 +94,8 @@ const SECTIONS = [
     { k: 'dirAngle', t: 'range', label: 'Angle (°)', min: 0, max: 360, step: 1 },
     { k: 'dirTwist', t: 'range', label: 'Twist', min: -6, max: 6, step: 0.05, show: () => S.dirPattern === 'swirl' },
     { k: 'dirFreq', t: 'range', label: 'Flow scale', min: 0.2, max: 4, step: 0.05, show: () => S.dirPattern === 'flow' },
+    { k: 'dirCenterX', t: 'range', label: 'Centre X', min: -1, max: 1, step: 0.01, show: () => LEAN_CENTRED.includes(S.dirPattern) },
+    { k: 'dirCenterY', t: 'range', label: 'Centre Y', min: -1, max: 1, step: 0.01, show: () => LEAN_CENTRED.includes(S.dirPattern) },
     { k: 'reach', t: 'range', label: 'Lean / reach', min: 0, max: 1.6, step: 0.01 },
   ]],
   ['Colour', [
@@ -169,11 +171,19 @@ function isVenom() {
     JSON.stringify(S[k]) === JSON.stringify(want[k])) && !imageEl;
 }
 
+// Lean patterns with a centre of their own
+const LEAN_CENTRED = ['radial', 'converge', 'swirl', 'flow'];
+
 // Settings that no longer exist (removed options): dropped when a design loads
 const OBSOLETE = ['gravity', 'bladeShape', 'bladeSides', 'starInner', 'bladeRotate', 'bladeWidth', 'customShape', 'baseShape', 'baseSides', 'baseRotate'];
 function withoutObsolete(o) {
   const out = { ...o };
   for (const k of OBSOLETE) delete out[k];
+  // made before the lean had its own centre: radial, converge and swirl used the surface centre
+  if (!('dirCenterX' in out) && ['radial', 'converge', 'swirl'].includes(out.dirPattern)) {
+    out.dirCenterX = out.centerX || 0;
+    out.dirCenterY = out.centerY || 0;
+  }
   return out;
 }
 
