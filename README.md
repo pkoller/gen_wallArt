@@ -64,7 +64,24 @@ npx wrangler pages deploy . --project-name wall-art-generator
 ```
 
 Libraries load from CDNs at runtime: three.js 0.160 and manifold-3d 2.5.1
-(jsDelivr), JSZip 3.10.1 (cdnjs). The page needs internet access for them.
+(jsDelivr), JSZip 3.10.1 (cdnjs). The first visit needs internet access for
+them; after that the service worker keeps them (see below).
+
+## Install as an app (offline)
+
+The site is an installable web app (`manifest.webmanifest`, `sw.js`, `icons/`).
+After one visit with internet, everything runs offline: designing, the 3D
+preview, Save / Load, PNG, assembly map and the full print kit. Only the
+"Request this print" button needs a connection (it hides itself offline).
+
+- **Android (Chrome):** open the site, menu ⋮ → *Install app* (or *Add to Home screen*).
+- **iPhone / iPad (Safari):** open the site, Share → *Add to Home Screen*.
+- **Desktop (Chrome / Edge):** the install icon at the right of the address bar.
+
+`sw.js` loads the app's own files network-first (updates arrive on the next
+start when online) and the versioned CDN libraries cache-first. When you add a
+file under `src/` or change a library version, add it to the lists in `sw.js`
+and bump `CACHE`.
 
 ## Usage statistics
 
@@ -197,6 +214,7 @@ privacy notice (Datenschutzerklärung) and, if it is commercial, an imprint.
 | `src/board.js`, `src/template.js` | Wooden board preview and its cutting template |
 | `src/human.js` | Scale figure |
 | `serve.mjs` | Tiny local static server |
+| `manifest.webmanifest`, `sw.js`, `icons/` | Installable app: manifest, offline cache, app icons |
 | `functions/api/export.js` | Cloudflare Pages Function: anonymous export counter (D1) |
 | `functions/api/exports.js`, `server/` | Owner-only gallery data, Access token check, table setup |
 | `functions/api/request.js` | Print request form: Turnstile check, daily caps, email (Resend or Web3Forms) |

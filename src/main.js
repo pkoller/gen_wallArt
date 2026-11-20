@@ -1056,3 +1056,8 @@ buildControls();
 try { Wasm = await loadManifold(); } catch (e) { console.warn('manifold-3d failed to load', e); }
 regenerate();
 frameCamera(true);
+
+// Installable app: the service worker keeps the app and its libraries for offline use
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch((e) => console.warn('service worker not registered', e));
+}
