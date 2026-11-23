@@ -423,7 +423,12 @@ function syncControls() {
     else if (c.t === 'range') { input.value = S[c.k]; out.value = S[c.k]; }
     else if (c.t === 'check') input.checked = !!S[c.k];
     else if (c.t === 'color') input.value = S[c.k];
-    else if (c.t === 'palette') [...input.children].forEach((ci, i) => { ci.value = S.palette[i]; });
+    else if (c.t === 'palette') [...input.children].forEach((ci, i) => {
+      // with a filament maker picked, colours come from the filament drop-downs only
+      ci.value = S.palette[i];
+      ci.disabled = S.brands.length > 0;
+      ci.title = ci.disabled ? 'Pick the filament below (or set Filament maker to RGB for any colour)' : '';
+    });
     else if (c.t === 'filaments') { fillFilamentOptions(input); [...input.children].forEach((sel, i) => { sel.value = filamentFor(S.palette[i])?.hex || ''; }); }
     else if (c.t === 'brands') {
       const [sel, ticks] = input.children;

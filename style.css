@@ -47,6 +47,7 @@ select, input[type=number] { width: 100%; padding: 4px 6px; border: 1px solid va
 .palette { display: flex; gap: 6px; }
 .palette input { width: 30px; height: 26px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; cursor: pointer; }
 .palette input[hidden] { display: none; }
+.palette input:disabled { cursor: not-allowed; opacity: 1; }
 .seed { display: flex; gap: 6px; }
 .presets { display: flex; flex-wrap: wrap; gap: 6px; }
 button, .btn {
