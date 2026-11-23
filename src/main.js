@@ -41,7 +41,7 @@ const PRESETS = {
   'Ocean flow': { bladeSize: 1, shape: 'rect', width: 900, height: 450, cell: 50, heightPattern: 'waves', heightFreq: 1.2, heightAngle: 15, dirPattern: 'flow', dirFreq: 1.1, colorMode: 'height', colorCount: 4, palette: ['#0b2545', '#13315c', '#2f6fae', '#e8f1f2', '#1f8a6e', '#232323'], reach: 1.35, minHeight: 4, maxHeight: 30 },
   'Dunes': { bladeSize: 1, shape: 'arch', width: 450, height: 650, heightPattern: 'noise', heightFreq: 1.4, dirPattern: 'downhill', colorMode: 'height', colorCount: 3, palette: ['#c97b3c', '#e9c58f', '#f6efe3', '#232323', '#1f8a6e', '#1d3fbf'], reach: 1.1, minHeight: 3, maxHeight: 28 },
   'White lava': { width: 1200, height: 650, grid: 'trihex', cell: 100, gap: 0.5, edgeCut: 22, base: 2.6, baseSize: 0.95, minHeight: 12, maxHeight: 94, heightFreq: 0.6, heightPhase: 0.96, heightAngle: 296, tipCut: 0.04, concavity: 0.55, twistPattern: 'checker', twistFreq: 2.95, dirPattern: 'radial', dirTwist: -1.4, dirFreq: 1.3, reach: 1.03, colorCount: 4, colorFreq: 1.8, colorAngle: 264, palette: ['#545454', '#757575', '#000000', '#a6a9aa', '#d1d3d5', '#ffffff'], brands: ['bambu'], seed: 33402, tileThickness: 3, tileColor: '#ff2b05', boardShape: 'hexagon', boardSides: 5, boardThickness: 6, boardMargin: 50, wood: 'ash' },
-  'Silk waves': { width: 800, height: 450, grid: 'hex', cell: 35, gap: 0.5, minHeight: 6, maxHeight: 30, heightPattern: 'waves', heightFreq: 1.1, heightAngle: 20, tipCut: 0.9, smoothTops: true, tipSnap: 12, dirPattern: 'fixed', reach: 0, colorMode: 'height', colorCount: 4, palette: ['#2e3440', '#4c566a', '#88a0b5', '#d8dee9', '#eceff4', '#bf616a'], tileThickness: 3, tileColor: '#ababab', board: true, boardThickness: 6, boardMargin: 30, wood: 'ash' },
+  'Silk waves': { width: 800, height: 450, grid: 'hex', cell: 35, gap: 0.5, minHeight: 6, maxHeight: 30, heightPattern: 'waves', heightFreq: 1.1, heightAngle: 20, tipCut: 1, smoothTops: true, dirPattern: 'fixed', reach: 0, colorMode: 'height', colorCount: 4, palette: ['#2e3440', '#4c566a', '#88a0b5', '#d8dee9', '#eceff4', '#bf616a'], tileThickness: 3, tileColor: '#ababab', board: true, boardThickness: 6, boardMargin: 30, wood: 'ash' },
 };
 
 // ---------- state ----------
@@ -76,9 +76,8 @@ const SECTIONS = [
   ]],
   ['Blade shape', [
     { k: 'bladeSize', t: 'range', label: 'Footprint size', min: 0.3, max: 1, step: 0.01 },
-    { k: 'tipCut', t: 'range', label: 'Tip cut', min: 0, max: 0.95, step: 0.01 },
+    { k: 'tipCut', t: 'range', label: 'Tip cut', min: 0, max: 1, step: 0.01 },
     { k: 'smoothTops', t: 'check', label: 'Smooth tops (even surface)', show: () => S.tipCut > 0.001 },
-    { k: 'tipSnap', t: 'range', label: 'Tip snap (mm)', min: 0, max: 40, step: 0.5, show: () => S.tipCut > 0.001 && S.smoothTops },
     { k: 'concavity', t: 'range', label: 'Concavity', min: -1, max: 3, step: 0.05 },
   ]],
   ['Twist', [
@@ -187,7 +186,7 @@ function isVenom() {
 const LEAN_CENTRED = ['radial', 'converge', 'swirl', 'flow'];
 
 // Settings that no longer exist (removed options): dropped when a design loads
-const OBSOLETE = ['gravity', 'bladeShape', 'bladeSides', 'starInner', 'bladeRotate', 'bladeWidth', 'customShape', 'baseShape', 'baseSides', 'baseRotate'];
+const OBSOLETE = ['tipSnap', 'gravity', 'bladeShape', 'bladeSides', 'starInner', 'bladeRotate', 'bladeWidth', 'customShape', 'baseShape', 'baseSides', 'baseRotate'];
 function withoutObsolete(o) {
   const out = { ...o };
   for (const k of OBSOLETE) delete out[k];

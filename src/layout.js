@@ -32,8 +32,7 @@ export const DEFAULTS = {
   // blade
   bladeSize: 1,         // footprint size; 1 = touches the cell edge (or the base edge when snapped)
   tipCut: 0,
-  smoothTops: false,    // with a tip cut: tops tilt into one even surface
-  tipSnap: 10,          // mm (with smoothTops): tip corners this close to a neighbour's corner meet it; 0 = off
+  smoothTops: false,    // with a tip cut: tops tilt into one even surface (at tip cut 1 the corners also meet)
   concavity: 0,         // side profile: 0 straight, >0 hollow, <0 bulging
   twistAngle: 0,        // degrees the blade turns from bottom to top
   twistPattern: 'uniform',
@@ -311,14 +310,14 @@ export function overhangCheck(s, p) {
 // Smooth tops (s.smoothTops, with a tip cut): every corner of a cut tip moves
 // to the height of a smooth surface through the tips around it (a Gaussian
 // average of the neighbouring tip heights, about one piece wide), so the flat
-// tops tilt into one even surface even where corners stay apart. On top of that
-// (tip snap) corners that come within s.tipSnap mm of a neighbour's corner meet
-// it: corners are grouped closest first, one group never takes two corners of
+// tops tilt into one even surface even where corners stay apart. At tip cut 1
+// (tops as big as the footprints) the corners also meet their neighbours'
+// (within a third of a piece): corners are grouped closest first, one group never takes two corners of
 // the same piece, and every corner of a group goes to the group's middle, then
 // back towards its own tip by half the gap, so the pieces still do not touch.
 // Sets p.snap (per footprint corner [dx, dy, dz], lean frame).
 function smoothTops(s, pieces, pitch) {
-  const r = s.tipSnap || 0, zb = baseThickness(s);
+  const r = s.tipCut >= 0.999 ? 0.35 * pitch : 0, zb = baseThickness(s);
   const pts = [];
   for (const p of pieces) {
     const c = Math.cos(p.theta), sn = Math.sin(p.theta);

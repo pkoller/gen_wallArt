@@ -26,9 +26,9 @@ Everything runs client-side. There is no server, account or build step.
   tip cut for flat tops and concavity for hollow or bulging sides. Blades that
   would touch a neighbour are shortened automatically. With a tip cut, *Smooth tops*
   tilts every flat top so its corners follow a smooth surface through the tips
-  around it, and *Tip snap* joins corners that come within that many mm of a
-  neighbour's corner (in place and height, keeping the gap), so the tops form one
-  flowing, faceted surface instead of separate spikes.
+  around it; at tip cut 1 the corners also meet their neighbours' (in place and
+  height, keeping the gap), so the tops form one closed, flowing, faceted surface
+  instead of separate spikes.
 - **Palettes:** 12 built-in palettes plus your own colours. Save your own presets;
   the four built-in presets are locked.
 - **Filament makers:** under the colour mode, pick RGB (any colour), Bambu Lab,
