@@ -187,8 +187,6 @@ const OBSOLETE = ['gravity', 'bladeShape', 'bladeSides', 'starInner', 'bladeRota
 function withoutObsolete(o) {
   const out = { ...o };
   for (const k of OBSOLETE) delete out[k];
-  // metal pieces are gone: such designs open as 3D prints
-  if (out.craft === 'metal') out.craft = 'filament';
   // made before the lean had its own centre: radial, converge and swirl used the surface centre
   if (!('dirCenterX' in out) && ['radial', 'converge', 'swirl'].includes(out.dirPattern)) {
     out.dirCenterX = out.centerX || 0;
