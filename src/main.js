@@ -29,7 +29,6 @@ const PALETTES = {
   'Neon pop': ['#1b1b1b', '#2f80ed', '#00c2a8', '#ffb400', '#ff3d7f', '#f5f5f5'],
   'Gold & ink': ['#14213d', '#1f3a5f', '#b08d57', '#e5c07b', '#f4ecd8', '#000000'],
   'Coral reef': ['#03494a', '#0f7173', '#f05d5e', '#f9a387', '#fde8d7', '#272932'],
-  'My filaments': ['#b5643a', '#ff7418', '#d9a440', '#6a3aa0', '#1c2c5c', '#d9a440'],
 };
 
 const PRESETS = {
