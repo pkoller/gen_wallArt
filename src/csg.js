@@ -156,7 +156,7 @@ export function pieceSolid(W, s, p) {
       const d = mountDims(s);
       const at = (m, dz = 0, dy = 0) => k(m.translate([mp.x, mp.y + dy, dz]));
       // thin piece: add a small solid boss so the socket cannot break through the front
-      if (socketTooShallow(s, p)) {
+      if (!p.noBoss && socketTooShallow(s, p)) { // p.noBoss: the user switched the boss off
         man = k(man.add(toLean(at(k(W.Manifold.cylinder(d.SOCK_D + 0.9, d.GROOVE_R + 1.2, d.GROOVE_R + 0.6, 40))))));
       }
       cuts.push(at(k(W.Manifold.cylinder(d.SOCK_D + 0.05, d.SOCK_R, d.SOCK_R, 40)), -0.05));

@@ -976,32 +976,93 @@ function schedule() {
 const statsEl = document.getElementById('statsBody');
 // Overhang warning, shown first in the details box (and flagged on the
 // Details button when the box is closed)
-function overhangWarning(L) {
+// ---------- warnings ----------
+// Every warning is a row in the details box. Hovering a row shows its blades in
+// red. Its tick switches it off for this design: a safety fix stops (blades keep
+// their lean or twist, thin pieces get no boss), a plain warning goes quiet. Any
+// change to the design switches them all on again.
+const warnOff = { key: '', off: new Set() };
+const designKey = () => JSON.stringify({ ...S, human: 0 }); // the scale figure is not part of the design
+let warnItems = []; // { id, text, cls: 'warn' | 'err', pieces, safety }
+function warningItems(L, shallowPieces) {
+  const off = (id) => warnOff.off.has(id);
+  const byN = new Map(L.pieces.map((p) => [p.n, p]));
+  const items = [];
   const list = L.overhangs || [];
-  document.getElementById('statsOpen').classList.toggle('alert', list.length > 0);
-  document.getElementById('statsOpen').classList.toggle('alert-err', L.overhangWorst > OVERHANG_ERROR);
-  if (!list.length) return '';
-  const err = L.overhangWorst > OVERHANG_ERROR;
-  const nums = list.slice(0, 8).map((o) => o.n).join(', ') + (list.length > 8 ? ', …' : '');
-  return `<div class="overhang ${err ? 'err' : 'warn'}" role="alert"><b>${err ? '⛔ Strong overhangs' : '⚠ Overhangs'}:</b> ${list.length} piece${list.length > 1 ? 's' : ''} lean out more than 45° (worst ${L.overhangWorst.toFixed(1)} mm too far: piece ${nums}). ${err ? 'They will not print cleanly without supports.' : 'They may need supports.'} Less lean, twist or concavity, or more height, fixes it.</div>`;
+  if (list.length) {
+    const err = L.overhangWorst > OVERHANG_ERROR;
+    items.push({ id: 'overhang', cls: err ? 'err' : 'warn', pieces: list.map((o) => byN.get(o.n)).filter(Boolean),
+      text: `<b>${err ? '⛔ Strong overhangs' : '⚠ Overhangs'}:</b> ${list.length} piece${list.length > 1 ? 's' : ''} lean out more than 45° (worst ${L.overhangWorst.toFixed(1)} mm too far). ${err ? 'They will not print cleanly without supports.' : 'They may need supports.'} Less lean, twist or concavity, or more height, fixes it.` });
+  }
+  const free = L.pieces.filter((p) => p.overhangsBase);
+  if (free.length) items.push({ id: 'free', cls: 'warn', pieces: free, text: `${free.length} edge blades overhang their trimmed base by more than 45°: print those with supports` });
+  if (off('lean') || L.shortened) items.push(off('lean')
+    ? { id: 'lean', cls: 'err', safety: true, pieces: L.pieces.filter((p) => p.leanKept), text: `${L.leanKept} blades keep their full lean and touch a neighbour (no-touch safety off)` }
+    : { id: 'lean', cls: 'warn', safety: true, pieces: L.pieces.filter((p) => p.shortened), text: `${L.shortened} blades lean less so they do not touch a neighbour` });
+  if (off('twist') || L.untwisted) items.push(off('twist')
+    ? { id: 'twist', cls: 'err', safety: true, pieces: L.pieces.filter((p) => p.twistKept), text: `${L.twistKept} blades keep their full twist and touch a neighbour (no-touch safety off)` }
+    : { id: 'twist', cls: 'warn', safety: true, pieces: L.pieces.filter((p) => p.untwisted), text: `${L.untwisted} blades twist less so they do not touch a neighbour` });
+  if (shallowPieces.length) items.push(off('boss')
+    ? { id: 'boss', cls: 'err', safety: true, pieces: shallowPieces, text: `${shallowPieces.length} thin pieces get no boss behind the click socket: the socket may show through the front (safety off)` }
+    : { id: 'boss', cls: 'warn', safety: true, pieces: shallowPieces, text: `${shallowPieces.length} thin pieces get a small boss behind the click socket (raise min height to avoid)` });
+  return items;
+}
+function renderWarnings() {
+  const box = document.getElementById('warnList');
+  if (!box) return;
+  box.innerHTML = warnItems.map((w) => {
+    const off = warnOff.off.has(w.id);
+    const tip = w.safety ? (off ? 'Safety fix off for this design: tick to switch it on again' : 'Safety fix on: untick to switch it off for this design')
+      : (off ? 'Silenced for this design: tick to show it again' : 'Untick to silence this warning for this design');
+    return `<li class="${w.cls}${off ? ' off' : ''}" data-id="${w.id}"><input type="checkbox" ${off ? '' : 'checked'} title="${tip}" aria-label="${tip}" /><span>${w.text}</span></li>`;
+  }).join('');
+  box.hidden = !warnItems.length;
+  for (const li of box.children) {
+    const w = warnItems.find((x) => x.id === li.dataset.id);
+    li.onmouseenter = () => highlightPieces(w.pieces);
+    li.onmouseleave = () => highlightPieces([]);
+    li.querySelector('input').onchange = (e) => {
+      if (e.target.checked) warnOff.off.delete(w.id); else warnOff.off.add(w.id);
+      if (w.safety) schedule(); // the layout changes
+      else renderWarnings();
+    };
+  }
+  // the badge on the closed details box counts only warnings that are on
+  const on = warnItems.filter((w) => !warnOff.off.has(w.id));
+  const open = document.getElementById('statsOpen');
+  open.classList.toggle('alert', on.length > 0);
+  open.classList.toggle('alert-err', on.some((w) => w.cls === 'err'));
+}
+// Blades of a warning in red, over the normal ones (no rebuild)
+let highlightMesh = null;
+function highlightPieces(pieces) {
+  if (highlightMesh) { group.remove(highlightMesh); highlightMesh.geometry.dispose(); highlightMesh.material.dispose(); highlightMesh = null; }
+  if (!pieces.length || !S.showPieces) return;
+  const arr = [];
+  for (const p of pieces) {
+    const m = pieceMesh(S, p);
+    for (const [a, b, c] of m.tris) for (const vi of [a, b, c]) { const v = m.verts[vi]; arr.push(v[0] + p.x, v[1] + p.y, v[2]); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+  g.computeVertexNormals();
+  highlightMesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: '#ff2a2a', emissive: '#b00000', emissiveIntensity: 0.7, roughness: 0.6, flatShading: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
+  highlightMesh.renderOrder = 2;
+  group.add(highlightMesh);
 }
 // Final no-touch check on the finished blades. It runs right after the picture
 // is drawn, so moving a slider stays quick; its warning pops in when it is done.
 let touchTimer = 0;
-function touchWarning(list) {
-  if (!list.length) return '';
-  const nums = list.slice(0, 8).join(', ') + (list.length > 8 ? ', …' : '');
-  return `<div class="overhang err" role="alert"><b>⛔ Blades touch:</b> ${list.length} piece${list.length > 1 ? 's' : ''} still touch a neighbour (piece ${nums}). Less lean or twist, a smaller footprint or a bigger gap fixes it.</div>`;
-}
 function checkTouches(L) {
   clearTimeout(touchTimer);
   touchTimer = setTimeout(() => {
     if (layout !== L || !L.touchCheck) return;
-    const list = L.touchCheck();
-    const box = document.getElementById('touchWarn');
-    if (!box || !list.length) return;
-    box.innerHTML = touchWarning(list);
-    document.getElementById('statsOpen').classList.add('alert', 'alert-err');
+    const nums = new Set(L.touchCheck());
+    if (!nums.size) return;
+    const pieces = L.pieces.filter((p) => nums.has(p.n));
+    warnItems.unshift({ id: 'touch', cls: 'err', pieces,
+      text: `<b>⛔ Blades touch:</b> ${pieces.length} piece${pieces.length > 1 ? 's' : ''} still touch a neighbour. Less lean or twist, a smaller footprint or a bigger gap fixes it.` });
+    renderWarnings();
   }, 30);
 }
 // The details box can be closed; on phones it starts closed.
@@ -1020,7 +1081,12 @@ function regenerate() {
   if (S.maxHeight < S.minHeight) S.maxHeight = S.minHeight;
   const sampler = imageEl ? createImageSampler(imageEl, S.width, S.height) : null;
   const t0 = performance.now();
-  layout = buildLayout(S, sampler);
+  // a changed design switches every warning on again
+  const key = designKey();
+  if (key !== warnOff.key) { warnOff.key = key; warnOff.off.clear(); }
+  highlightMesh = null; // the scene is rebuilt below
+  layout = buildLayout(S, sampler, { keepLean: warnOff.off.has('lean'), keepTwist: warnOff.off.has('twist') });
+  for (const p of layout.pieces) p.noBoss = warnOff.off.has('boss');
   syncBoardBtn?.();
   if (tiles) { tiles.sections.forEach((cs) => cs.delete()); tiles.holes.forEach((h) => h && h.delete()); tiles = null; }
   if (S.mount && Wasm && layout.pieces.length) {
@@ -1041,25 +1107,22 @@ function regenerate() {
   lastPrice = estimatePrice(S, lastStats);
   document.getElementById('priceRange').textContent = `${formatPrice(lastPrice.low)} – ${formatPrice(lastPrice.high)}`;
   document.getElementById('priceRange').title = `${lastPrice.printing === 'farm' ? 'printed by a print farm' : `about ${Math.round(lastPrice.hours)} printer hours`}, ready in about ${lastPrice.weeks} weeks`;
-  const shallow = S.mount && S.clickMount ? layout.pieces.filter((p) => socketTooShallow(S, p)).length : 0;
+  const shallowPieces = S.mount && S.clickMount ? layout.pieces.filter((p) => socketTooShallow(S, p)) : [];
+  warnItems = warningItems(layout, shallowPieces);
   const counts = Array.from({ length: S.colorCount }, (_, c) => layout.pieces.filter((p) => p.color === c).length);
   statsEl.innerHTML = `
-    <div id="touchWarn"></div>
-    ${overhangWarning(layout)}
+    <ul id="warnList" class="warn-list"></ul>
     <div><b>${layout.pieces.length}</b> pieces</div>
     <div><b>${plates.length}</b> plates</div>
     <div><b>${fmtGrams(est.grams)}</b> ${(MATERIALS[S.material] || MATERIALS.pla).name} · ${est.metres.toFixed(0)} m</div>
     <div class="swatches">${counts.map((n, c) => `<span title="${filamentFor(S.palette[c]) ? filamentFor(S.palette[c]).name + ': ' : ''}${n} pieces, ${fmtGrams(est.perColor[c] || 0)}"><i style="background:${swatchBg(S.palette[c])}"></i>${n} · ${fmtGrams(est.perColor[c] || 0)}</span>`).join('')}${est.tileGrams ? `<span title="wall tiles${filamentFor(S.tileColor) ? ': ' + filamentFor(S.tileColor).name : ''}"><i style="background:${swatchBg(S.tileColor)}"></i>tiles · ${fmtGrams(est.tileGrams)}</span>` : ''}</div>
     ${tiles ? `<div><b>${tiles.plan.tiles.length}</b> wall tiles · ${tiles.plan.tiles.reduce((a, t) => a + t.screws.length, 0)} screws · ${tiles.plan.connectors.length} connectors${tiles.plan.keyhole ? ' · keyhole' : ''}</div>` : ''}
-    ${layout.freeBlades ? `<div class="warn">${layout.freeBlades} edge blades overhang their trimmed base by more than 45°: print those with supports</div>` : ''}
     ${layout.trimmed || layout.dropped ? `<div>${layout.trimmed} edge pieces trimmed${layout.dropped ? `, ${layout.dropped} slivers left out` : ''}</div>` : ''}
-    ${layout.shortened ? `<div class="warn">${layout.shortened} blades lean less so they do not touch a neighbour</div>` : ''}
-    ${layout.untwisted ? `<div class="warn">${layout.untwisted} blades twist less so they do not touch a neighbour</div>` : ''}
     ${layout.cutLimited ? `<div>${layout.cutLimited} edge blades lean or twist less to stay inside the edge cut</div>` : ''}
     ${layout.smooth ? `<div>Smooth tops${layout.snapped ? `: ${layout.snapped} tips snapped to their neighbours` : ''}</div>` : ''}
-    ${shallow ? `<div class="warn">${shallow} thin pieces get a small boss behind the click socket (raise min height to avoid)</div>` : ''}
     ${S.mount && !Wasm ? '<div class="warn">Solid modelling library did not load: tiles and back numbers are off</div>' : ''}
     <div class="muted">${ms.toFixed(0)} ms</div>`;
+  renderWarnings();
   if (!mapEl.hidden) showMap();
   checkTouches(layout);
 }

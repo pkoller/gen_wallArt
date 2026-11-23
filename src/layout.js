@@ -411,7 +411,10 @@ function selfCrossing(poly) {
   return false;
 }
 
-export function buildLayout(s, image) {
+// opts.keepLean / opts.keepTwist: the no-touch safety is switched off for the
+// lean / the twist (the user accepted touching blades for this design); blades
+// that touch keep it and get p.leanKept / p.twistKept.
+export function buildLayout(s, image, opts = {}) {
   const fields = createFields(s, image);
   const d = s.cell;
   const pitch = d + s.gap;
@@ -570,14 +573,17 @@ export function buildLayout(s, image) {
   let check = pieces;
   for (let round = 0; round < 60 && check.length; round++) {
     const hit = check.filter((p) => touching(p, dense));
+    const moved = [];
     for (const p of hit) {
-      if (p.L > 0) { p.L *= 0.8; if (p.L < 0.3) p.L = 0; }
-      else { p.twist *= 0.8; if (Math.abs(p.twist) < 0.01) p.twist = 0; }
+      if (p.L > 0 && !opts.keepLean) { p.L *= 0.8; if (p.L < 0.3) p.L = 0; }
+      else if (p.twist && !opts.keepTwist) { p.twist *= 0.8; if (Math.abs(p.twist) < 0.01) p.twist = 0; }
+      else { if (p.L > 0) p.leanKept = true; else if (p.twist) p.twistKept = true; continue; } // allowed to touch
       setExt(p);
+      moved.push(p);
     }
-    const next = new Set(hit);
-    for (const p of hit) for (const q of nbOf.get(p)) next.add(q);
-    check = hit.length ? [...next] : [];
+    const next = new Set(moved);
+    for (const p of moved) for (const q of nbOf.get(p)) next.add(q);
+    check = moved.length ? [...next] : [];
   }
   }
   // grow back: lean first, then twist, each as far as it goes (binary search)
@@ -622,6 +628,8 @@ export function buildLayout(s, image) {
     freeBlades: pieces.filter((p) => p.overhangsBase).length,
     shortened: pieces.filter((p) => p.shortened).length,
     untwisted: pieces.filter((p) => p.untwisted).length,
+    leanKept: pieces.filter((p) => p.leanKept).length,
+    twistKept: pieces.filter((p) => p.twistKept).length,
     cutLimited: pieces.filter((p) => p.cutLimited).length,
     snapped: pieces.filter((p) => p.snapped).length,
     smooth: !!(s.smoothTops && cTop > 0.001),
