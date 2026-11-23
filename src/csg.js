@@ -136,7 +136,9 @@ export function socketTooShallow(s, p) {
   const mp = mountPoint(s, p);
   if (!mp.socket) return false;
   const zb = baseThickness(s);
-  const top = Math.max(bladeTopZ(s, p, p.x + mp.x, p.y + mp.y), zb);
+  // a snapped tip may sit lower at a corner: count with the lowest
+  const dz = p.snap ? Math.min(0, ...p.snap.map((d) => (d ? d[2] : 0))) : 0;
+  const top = Math.max(bladeTopZ(s, p, p.x + mp.x, p.y + mp.y) + dz, zb);
   return top - mountDims(s).SOCK_D < 0.8;
 }
 

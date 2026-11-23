@@ -32,6 +32,7 @@ export const DEFAULTS = {
   // blade
   bladeSize: 1,         // footprint size; 1 = touches the cell edge (or the base edge when snapped)
   tipCut: 0,
+  tipSnap: 0,           // mm: cut tips whose corners come this close to a neighbour's meet it (flowing surface); 0 = off
   concavity: 0,         // side profile: 0 straight, >0 hollow, <0 bulging
   twistAngle: 0,        // degrees the blade turns from bottom to top
   twistPattern: 'uniform',
@@ -200,6 +201,16 @@ export function loftPoint(s, p, t, bx, by) {
   const dx = bx - cx, dy = by - cy;
   return [cx + t * p.L + sc * (dx * c - dy * sn), cy + sc * (dx * sn + dy * c)];
 }
+// Corner k of the footprint carried up to loft level t, with the tip snap
+// (p.snap: per corner [dx, dy, dz] at the tip, lean frame) blended in along
+// the height. [x, y, z], lean frame, z from the wall.
+export function ringPoint(s, p, t, k) {
+  const [bx, by] = p.foot[k];
+  const [x, y] = loftPoint(s, p, t, bx, by);
+  const z = baseThickness(s) + profile(s, t) * p.h;
+  const d = p.snap && p.snap[k];
+  return d ? [x + d[0] * t, y + d[1] * t, z + d[2] * t] : [x, y, z];
+}
 export function apexPoint(p) {
   const [cx, cy] = p.lc || [0, 0];
   return [cx + p.L, cy];
@@ -268,8 +279,10 @@ export function overhangCheck(s, p) {
   let worst = -Infinity;
   for (let i = 1; i <= LEVELS; i++) {
     const t = i / LEVELS;
-    const pts = p.foot.map(([fx, fy]) => loftPoint(s, p, t, fx, fy));
-    const allowed = profile(s, t) * p.h + OVERHANG_SLACK;
+    const pts = p.foot.map((_, k) => ringPoint(s, p, t, k));
+    // a snapped corner may sit lower: allow for the lowest one
+    const dzMin = p.snap ? Math.min(0, ...p.snap.map((d) => (d ? d[2] : 0))) : 0;
+    const allowed = profile(s, t) * p.h + dzMin * t + OVERHANG_SLACK;
     dirs.forEach(([ux, uy], k) => {
       let e = -Infinity;
       for (const [lx, ly] of pts) e = Math.max(e, lx * ux + ly * uy);
@@ -279,6 +292,87 @@ export function overhangCheck(s, p) {
   return worst;
 }
 
+
+// Tip snap: the corners of cut tips (top ring) that come within s.tipSnap mm of
+// a neighbour's corner meet it, in place and height, so the tops join into one
+// flowing surface. Corners are grouped closest first; one group never takes two
+// corners of the same piece. Every corner of a group goes to the group's middle,
+// then back towards its own tip by half the gap, so the pieces still do not touch.
+// Sets p.snap (per footprint corner [dx, dy, dz], lean frame) on moved pieces.
+function snapTips(s, pieces) {
+  const r = s.tipSnap, zb = baseThickness(s);
+  const pts = [];
+  for (const p of pieces) {
+    const c = Math.cos(p.theta), sn = Math.sin(p.theta);
+    p.topPts = p.foot.map(([bx, by], k) => {
+      const [lx, ly] = loftPoint(s, p, 1, bx, by);
+      const q = { p, k, x: p.x + lx * c - ly * sn, y: p.y + lx * sn + ly * c, z: zb + p.h };
+      pts.push(q);
+      return q;
+    });
+    p.topC = [p.topPts.reduce((a, q) => a + q.x, 0) / p.foot.length, p.topPts.reduce((a, q) => a + q.y, 0) / p.foot.length];
+  }
+  // pairs of corners of different pieces closer than r (spatial hash)
+  const hash = new Map(), key = (x, y) => x + ',' + y;
+  pts.forEach((q) => { const k = key(Math.floor(q.x / r), Math.floor(q.y / r)); if (!hash.has(k)) hash.set(k, []); hash.get(k).push(q); });
+  const pairs = [];
+  for (const q of pts) {
+    const bx = Math.floor(q.x / r), by = Math.floor(q.y / r);
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) for (const o of hash.get(key(bx + dx, by + dy)) || []) {
+      if (o.p === q.p || o === q || pts.indexOf(o) < pts.indexOf(q)) continue;
+      const d = Math.hypot(o.x - q.x, o.y - q.y);
+      if (d < r) pairs.push([d, q, o]);
+    }
+  }
+  pairs.sort((a, b) => a[0] - b[0]);
+  // union-find; a group keeps the set of pieces it holds
+  const parent = new Map(pts.map((q) => [q, q])), members = new Map(pts.map((q) => [q, [q]]));
+  const find = (q) => { while (parent.get(q) !== q) q = parent.get(q); return q; };
+  for (const [, a, b] of pairs) {
+    const ra = find(a), rb = find(b);
+    if (ra === rb) continue;
+    const ma = members.get(ra), mb = members.get(rb);
+    if (ma.some((x) => mb.some((y) => x.p === y.p))) continue; // would fold a piece onto itself
+    parent.set(rb, ra); members.set(ra, ma.concat(mb)); members.delete(rb);
+  }
+  const half = s.gap / 2;
+  for (const group of members.values()) {
+    if (group.length < 2) continue;
+    const mx = group.reduce((a, q) => a + q.x, 0) / group.length;
+    const my = group.reduce((a, q) => a + q.y, 0) / group.length;
+    const mz = group.reduce((a, q) => a + q.z, 0) / group.length;
+    for (const q of group) {
+      const [cx, cy] = q.p.topC;
+      const l = Math.hypot(cx - mx, cy - my) || 1;
+      const tx = mx + ((cx - mx) / l) * half, ty = my + ((cy - my) / l) * half;
+      const p = q.p, c = Math.cos(-p.theta), sn = Math.sin(-p.theta);
+      const dx = tx - q.x, dy = ty - q.y;
+      if (!p.snap) p.snap = p.foot.map(() => null);
+      p.snap[q.k] = [dx * c - dy * sn, dx * sn + dy * c, mz - q.z];
+    }
+  }
+  // a top that would turn inside out stays as it was
+  for (const p of pieces) {
+    if (p.snap) {
+      const top = p.foot.map((_, k) => ringPoint(s, p, 1, k));
+      const flat = top.map(([x, y]) => [x, y]);
+      const before = p.foot.map(([bx, by]) => loftPoint(s, p, 1, bx, by));
+      if (polygonArea(flat) <= 0.2 * polygonArea(before) || selfCrossing(flat)) p.snap = null;
+      else p.snapped = true;
+    }
+    delete p.topPts; delete p.topC;
+  }
+}
+function selfCrossing(poly) {
+  const n = poly.length;
+  const cross = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) {
+    if (i === 0 && j === n - 1) continue;
+    const a = poly[i], b = poly[(i + 1) % n], c = poly[j], d = poly[(j + 1) % n];
+    if (cross(a, b, c) * cross(a, b, d) < 0 && cross(c, d, a) * cross(c, d, b) < 0) return true;
+  }
+  return false;
+}
 
 export function buildLayout(s, image) {
   const fields = createFields(s, image);
@@ -474,6 +568,8 @@ export function buildLayout(s, image) {
   // the no-touch pass may have changed lean or twist: re-check the cut line
   for (const p of pieces) if (p.rel && fitInsideCut(s, p)) setExt(p);
 
+  if (s.tipSnap > 0 && cTop > 0.001) snapTips(s, pieces);
+
   // a strong twist on a short blade makes its sides overhang more than ~45 degrees
   // (the outline shrinks towards the tip, so a corner travels about rmax * twist * (1 + tipCut) / 2 sideways)
   for (const p of pieces) p.steepTwist = (Math.abs(p.twist) * p.rmax * (1 + s.tipCut)) / 2 > 1.2 * p.h;
@@ -490,6 +586,7 @@ export function buildLayout(s, image) {
     shortened: pieces.filter((p) => p.shortened).length,
     untwisted: pieces.filter((p) => p.untwisted).length,
     cutLimited: pieces.filter((p) => p.cutLimited).length,
+    snapped: pieces.filter((p) => p.snapped).length,
     // final check on the finished blades, denser than the one above; slower,
     // so the app runs it after the picture is drawn. Pieces that still touch.
     touchCheck: () => pieces.filter((p) => touching(p, true)).map((p) => p.n),

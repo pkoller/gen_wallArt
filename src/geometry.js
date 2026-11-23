@@ -1,5 +1,5 @@
 // Piece meshes (indexed triangles), shared by the preview and the 3MF export.
-import { bladeFootprint, loftPoint, apexPoint, profile, pieceBase } from './layout.js';
+import { bladeFootprint, ringPoint, apexPoint, pieceBase } from './layout.js';
 import { baseOutline, baseThickness, triangulate, ccw, bladeIsBase } from './shapes.js';
 
 // Adds a closed extrusion of `poly` (CCW, local mm) from z0 to z1.
@@ -65,7 +65,7 @@ export function pieceParts(s, p) {
   for (let r = 1; r <= last; r++) {
     const tl = r / rings;
     const o = verts.length;
-    for (const [x, y] of foot) { const [lx, ly] = loftPoint(s, p, tl, x, y); verts.push([lx, ly, zb + profile(s, tl) * p.h]); }
+    for (let k = 0; k < n; k++) verts.push(ringPoint(s, { ...p, foot }, tl, k)); // with the tip snap blended in
     for (let k = 0; k < n; k++) {
       const a = k, b = (k + 1) % n;
       tris.push([prev + a, prev + b, o + b]);

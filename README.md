@@ -22,7 +22,10 @@ Everything runs client-side. There is no server, account or build step.
 - **Blades and base plates:** every base plate is its grid cell (thickness and
   size adjustable) and every blade starts right on it (footprint size), with a
   tip cut for flat tops and concavity for hollow or bulging sides. Blades that
-  would touch a neighbour are shortened automatically.
+  would touch a neighbour are shortened automatically. With a tip cut, *Tip snap*
+  joins the flat tops: corners that come within that many mm of a neighbour's
+  corner meet it in place and height (keeping the gap), so the tops form one
+  flowing, faceted surface instead of separate spikes.
 - **Palettes:** 12 built-in palettes plus your own colours. Save your own presets;
   the four built-in presets are locked.
 - **Filament makers:** under the colour mode, pick RGB (any colour), Bambu Lab,

@@ -76,6 +76,7 @@ const SECTIONS = [
   ['Blade shape', [
     { k: 'bladeSize', t: 'range', label: 'Footprint size', min: 0.3, max: 1, step: 0.01 },
     { k: 'tipCut', t: 'range', label: 'Tip cut', min: 0, max: 0.95, step: 0.01 },
+    { k: 'tipSnap', t: 'range', label: 'Tip snap (mm)', min: 0, max: 40, step: 0.5, show: () => S.tipCut > 0.001 },
     { k: 'concavity', t: 'range', label: 'Concavity', min: -1, max: 3, step: 0.05 },
   ]],
   ['Twist', [
@@ -1053,6 +1054,7 @@ function regenerate() {
     ${layout.shortened ? `<div class="warn">${layout.shortened} blades lean less so they do not touch a neighbour</div>` : ''}
     ${layout.untwisted ? `<div class="warn">${layout.untwisted} blades twist less so they do not touch a neighbour</div>` : ''}
     ${layout.cutLimited ? `<div>${layout.cutLimited} edge blades lean or twist less to stay inside the edge cut</div>` : ''}
+    ${layout.snapped ? `<div>${layout.snapped} tips snapped to their neighbours</div>` : ''}
     ${shallow ? `<div class="warn">${shallow} thin pieces get a small boss behind the click socket (raise min height to avoid)</div>` : ''}
     ${S.mount && !Wasm ? '<div class="warn">Solid modelling library did not load: tiles and back numbers are off</div>' : ''}
     <div class="muted">${ms.toFixed(0)} ms</div>`;
