@@ -53,7 +53,7 @@ let Wasm = null;    // manifold-3d
 
 // ---------- controls ----------
 const opts = (o) => Object.entries(o);
-const CRAFTS = [['filament', '3D print filament'], ['wood', 'Wood'], ['metal', 'Metal']];
+const CRAFTS = [['filament', '3D print filament'], ['wood', 'Wood']];
 const isPrint = () => (S.craft || 'filament') === 'filament';
 const SECTIONS = [
   ['Material', [
@@ -187,6 +187,8 @@ const OBSOLETE = ['gravity', 'bladeShape', 'bladeSides', 'starInner', 'bladeRota
 function withoutObsolete(o) {
   const out = { ...o };
   for (const k of OBSOLETE) delete out[k];
+  // metal pieces are gone: such designs open as 3D prints
+  if (out.craft === 'metal') out.craft = 'filament';
   // made before the lean had its own centre: radial, converge and swirl used the surface centre
   if (!('dirCenterX' in out) && ['radial', 'converge', 'swirl'].includes(out.dirPattern)) {
     out.dirCenterX = out.centerX || 0;
@@ -471,7 +473,7 @@ function refreshVisibility() {
     row.hidden = c.show ? !c.show() : false;
     if (c.t === 'palette' || c.t === 'filaments') [...input.children].forEach((ci, i) => { ci.hidden = i >= S.colorCount; });
   }
-  // a block with nothing to show (e.g. Printing for wood or metal) hides as a whole
+  // a block with nothing to show (e.g. Printing for wood) hides as a whole
   for (const sec of panelEl.querySelectorAll('section')) {
     const r = sec.querySelectorAll(':scope > .row');
     if (r.length) sec.hidden = [...r].every((x) => x.hidden);
@@ -712,18 +714,15 @@ function addPieces() {
   });
 }
 
-// Preview finish of a palette colour: wood and metal pieces get that look,
+// Preview finish of a palette colour: wood pieces get that look,
 // printed ones the look of the known filament.
-let studioEnv = null; // soft studio reflections (silk filaments, metal)
+let studioEnv = null; // soft studio reflections (silk filaments)
 function studio() {
   if (!studioEnv) studioEnv = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
   return studioEnv;
 }
 function pieceMaterial(hex) {
   if (S.craft === 'wood') return woodMaterial(hex);
-  if (S.craft === 'metal') {
-    return new THREE.MeshStandardMaterial({ color: hex, metalness: 0.95, roughness: 0.28, envMap: studio(), envMapIntensity: 1.2, flatShading: true });
-  }
   const f = filamentFor(hex);
   if (f?.finish === 'silk') {
     const m = new THREE.MeshStandardMaterial({ color: hex, metalness: 0.55, roughness: 0.3, envMap: studio(), envMapIntensity: 0.9, flatShading: true });

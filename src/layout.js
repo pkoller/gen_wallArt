@@ -79,7 +79,7 @@ export const DEFAULTS = {
   boardMargin: 80,
   boardRotate: 0,
   wood: 'oak',
-  craft: 'filament',    // what the pieces are made of: filament (3D print) | wood | metal
+  craft: 'filament',    // what the pieces are made of: filament (3D print) | wood
   // filament estimate (match your slicer)
   material: 'pla',
   wallThickness: 0.9,   // e.g. 2 walls x 0.45 mm
