@@ -18,6 +18,7 @@ export function mountDims(s) {
   const barbZ = PIN_H - 1.05;                    // widest point of the barb above the tile
   const d = {
     PIN_R, PIN_H, BARB, barbZ, SLOT: 1.2,
+    PIN_CH: 0.8,                               // 45 degree fillet-like chamfer around the pin root (as high as the solid part under the slot)
     SOCK_R: PIN_R + c,                         // socket bore
     SOCK_D: PIN_H + 0.4,                       // socket depth into the piece
     GROOVE_R: PIN_R + BARB + c * 0.75,         // undercut the barb snaps into
@@ -161,8 +162,10 @@ export function pieceSolid(W, s, p) {
       }
       cuts.push(at(k(W.Manifold.cylinder(d.SOCK_D + 0.05, d.SOCK_R, d.SOCK_R, 40)), -0.05));
       cuts.push(at(k(W.Manifold.cylinder(d.G1 - d.G0, d.GROOVE_R, d.GROOVE_R, 40)), d.G0));
-      // chamfer the socket mouth so the pin finds its way in
-      cuts.push(at(k(W.Manifold.cylinder(0.6, d.SOCK_R + 0.6, d.SOCK_R, 40)), -0.001));
+      // the socket mouth: the negative of the pin's root chamfer (0.1 mm more), so the
+      // piece sits flat on the tile; it also guides the pin in
+      const ch = d.PIN_CH + 0.1;
+      cuts.push(at(k(W.Manifold.cylinder(ch, d.SOCK_R + ch, d.SOCK_R, 40)), -0.001));
       if (mp.key) cuts.push(at(k(W.Manifold.cylinder(d.KEYHOLE_D + 0.05, d.KEYHOLE_R, d.KEYHOLE_R, 24)), -0.05, d.keyY));
     }
     if (s.backNumbers) {

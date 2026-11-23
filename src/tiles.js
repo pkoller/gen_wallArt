@@ -453,10 +453,13 @@ export function tileSolid(W, s, plan, tile, section, holes = undefined) {
     if (s.clickMount) {
       // split pin with a barb: two springy halves that click into the piece's socket.
       // Profile (radius, height) revolved around z; it starts 0.3 mm inside the tile.
-      const { PIN_R: r, BARB: b, barbZ: zb, PIN_H: h } = d;
-      const profile = k(new W.CrossSection([[[0, -0.3], [r, -0.3], [r, zb - b], [r + b, zb], [r - 0.25, h], [0, h]]]));
+      // A 45 degree chamfer around its root makes it stronger and print cleaner;
+      // the piece's socket mouth has the matching negative.
+      const { PIN_R: r, BARB: b, barbZ: zb, PIN_H: h, PIN_CH: ch } = d;
+      const profile = k(new W.CrossSection([[[0, -0.3], [r + ch, -0.3], [r + ch, 0], [r, ch], [r, zb - b], [r + b, zb], [r - 0.25, h], [0, h]]]));
       let pin = k(profile.revolve(36));
-      const slot = k(W.Manifold.cube([d.SLOT, 2 * (r + 1), h], true).translate([0, 0, 0.8 + h / 2]));
+      // the slot starts above the solid root (and its chamfer)
+      const slot = k(W.Manifold.cube([d.SLOT, 2 * (r + ch + 1), h], true).translate([0, 0, ch + h / 2]));
       pin = k(pin.subtract(slot));
       const key = d.hasKey ? k(W.Manifold.cylinder(d.KEY_H + 0.3, d.KEY_R, d.KEY_R - 0.2, 20).translate([0, d.keyY, -0.3])) : null;
       for (const p of tile.pieces) {
