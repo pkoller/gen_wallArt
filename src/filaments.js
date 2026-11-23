@@ -85,7 +85,10 @@ function matchCost(hex, f) {
   const [, a1, b1] = lab(hex), [, a2, b2] = lab(f);
   const C1 = Math.hypot(a1, b1), C2 = Math.hypot(a2, b2);
   const w = Math.min(1, Math.max(0, (C1 - 6) / 10)); // 0 for greys, 1 for real colours
-  let cost = deltaE(hex, f) + w * 2 * Math.max(0, C1 - C2);
+  // only a filament clearly duller than the target loses its colour: below 60 %
+  // of the target's chroma (at least 20, so a grey never stands in for a dark
+  // teal); a slightly less saturated red is still red
+  let cost = deltaE(hex, f) + w * 2 * Math.max(0, Math.min(C1, Math.max(20, 0.6 * C1)) - C2);
   if (C2 > 5) {
     let dh = Math.abs(Math.atan2(b1, a1) - Math.atan2(b2, a2)) * 180 / Math.PI;
     if (dh > 180) dh = 360 - dh;
