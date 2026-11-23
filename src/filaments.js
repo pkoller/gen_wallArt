@@ -77,27 +77,68 @@ export function deltaE(hexA, hexB) {
   return Math.sqrt((dL / SL) ** 2 + (dC / SC) ** 2 + (dH / SH) ** 2 + RT * (dC / SC) * (dH / SH));
 }
 
-// Palette -> the nearest plain (glossy or matte, one colour) filaments of the
-// given makers. Different colours get different filaments where possible, so a
-// design does not lose a colour; equal colours stay equal. A colour that
-// already is one of their filaments (or a shelf filament) is kept.
-export function snapPalette(palette, ids) {
+// How far a filament is from a wanted colour, for snapping. CIEDE2000 alone
+// ranks a dull grey close to a dark colourful tone (a dark teal comes out
+// "nearest" to dark grey), so for colourful targets losing the colour and
+// drifting in hue cost extra: a teal should become a green or turquoise.
+function matchCost(hex, f) {
+  const [, a1, b1] = lab(hex), [, a2, b2] = lab(f);
+  const C1 = Math.hypot(a1, b1), C2 = Math.hypot(a2, b2);
+  const w = Math.min(1, Math.max(0, (C1 - 6) / 10)); // 0 for greys, 1 for real colours
+  let cost = deltaE(hex, f) + w * 2 * Math.max(0, C1 - C2);
+  if (C2 > 5) {
+    let dh = Math.abs(Math.atan2(b1, a1) - Math.atan2(b2, a2)) * 180 / Math.PI;
+    if (dh > 180) dh = 360 - dh;
+    cost += w * 6 * (dh / 30) ** 2;
+  }
+  return cost;
+}
+
+// Palette -> plain (glossy or matte, one colour) filaments of the given makers.
+// The colours in use (the first `count`) are matched together: the cheapest
+// overall choice where different colours get different filaments (a repeat
+// costs a lot, so it happens only when a maker has nothing else close) and
+// their dark-to-light order is kept, so height colouring still reads the same.
+// The spare palette slots are matched after them. Equal colours stay equal; a
+// colour that already is one of their filaments (or a shelf filament) is kept.
+export function snapPalette(palette, ids, count = palette.length) {
   const pool = ids.flatMap((id) => BRAND_FILAMENTS[id] || []);
   const plain = pool.filter((f) => !f.dual && (f.finish === 'glossy' || f.finish === 'matte'));
   if (!plain.length) return [...palette];
-  const taken = new Map(); // original hex -> filament hex
-  const used = new Set();
-  return palette.map((hex) => {
-    const h = String(hex).toLowerCase();
-    if (taken.has(h)) return taken.get(h);
-    let pick = pool.find((f) => f.hex === h)?.hex || (FILAMENTS.some((f) => f.hex === h) ? h : null);
-    if (!pick) {
-      const ranked = plain.map((f) => ({ f, d: deltaE(h, f.hex) })).sort((a, b) => a.d - b.d);
-      // the nearest one not used yet, unless that is far worse than the nearest
-      const free = ranked.find((r) => !used.has(r.f.hex));
-      pick = (free && free.d < ranked[0].d + 12 ? free : ranked[0]).f.hex;
-    }
-    taken.set(h, pick); used.add(pick);
-    return pick;
-  });
+  const low = palette.map((h) => String(h).toLowerCase());
+  const chosen = new Map(); // wanted hex -> filament hex
+  for (const h of low) {
+    const keep = pool.find((f) => f.hex === h)?.hex || (FILAMENTS.some((f) => f.hex === h) ? h : null);
+    if (keep) chosen.set(h, keep);
+  }
+  const L = (h) => lab(h)[0];
+  const FLIP = 15;
+  // a repeat among the colours in use loses a colour from the design
+  function matchTogether(todo, keepOrder) {
+    const REPEAT = keepOrder ? 40 : 12;
+    const taken = new Set(chosen.values());
+    const cands = todo.map((h) => plain.map((f) => ({ hex: f.hex, cost: matchCost(h, f.hex) + (taken.has(f.hex) ? REPEAT : 0), L: L(f.hex) }))
+      .sort((a, b) => a.cost - b.cost).slice(0, 8));
+    const tL = todo.map(L);
+    let best = Infinity, bestPick = null;
+    const pick = [];
+    (function search(i, cost) {
+      if (cost >= best) return;
+      if (i === todo.length) { best = cost; bestPick = [...pick]; return; }
+      for (const c of cands[i]) {
+        let add = c.cost;
+        for (let j = 0; j < i; j++) {
+          if (pick[j].hex === c.hex) add += REPEAT;
+          // a clearly darker wanted colour turned into a lighter filament
+          else if (keepOrder && (tL[j] - tL[i]) * (pick[j].L - c.L) < 0 && Math.abs(tL[j] - tL[i]) > 4) add += FLIP;
+        }
+        pick.push(c); search(i + 1, cost + add); pick.pop();
+      }
+    })(0, 0);
+    todo.forEach((h, i) => chosen.set(h, bestPick[i].hex));
+  }
+  const used = [...new Set(low.slice(0, count))].filter((h) => !chosen.has(h));
+  matchTogether(used, true);
+  matchTogether([...new Set(low.slice(count))].filter((h) => !chosen.has(h)), false);
+  return low.map((h) => chosen.get(h));
 }

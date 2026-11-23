@@ -782,7 +782,7 @@ function setBrands(ids) {
 }
 // a palette moved onto the makers' nearest filaments (unchanged for RGB)
 function fitBrands(palette) {
-  return isPrint() && S.brands?.length ? snapPalette(palette, S.brands) : palette;
+  return isPrint() && S.brands?.length ? snapPalette(palette, S.brands, S.colorCount) : palette;
 }
 // Filament pickers: one per colour, a button with a swatch that opens a
 // searchable list of swatches (own shelf, then each picked maker by line).
