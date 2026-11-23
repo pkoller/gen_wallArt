@@ -52,7 +52,12 @@ let Wasm = null;    // manifold-3d
 
 // ---------- controls ----------
 const opts = (o) => Object.entries(o);
+const CRAFTS = [['filament', '3D print filament'], ['wood', 'Wood'], ['metal', 'Metal']];
+const isPrint = () => (S.craft || 'filament') === 'filament';
 const SECTIONS = [
+  ['Material', [
+    { k: 'craft', t: 'select', label: 'Made of', options: CRAFTS },
+  ]],
   ['Panel', [
     { k: 'shape', t: 'select', label: 'Shape', options: [['rect', 'Rectangle'], ['oval', 'Oval'], ['hexagon', 'Hexagon'], ['arch', 'Arch']] },
     { k: 'width', t: 'range', label: 'Width (mm)', min: 150, max: 2000, step: 10 },
@@ -101,11 +106,11 @@ const SECTIONS = [
   ]],
   ['Colour', [
     { k: 'colorMode', t: 'select', label: 'Mode', options: opts(COLOR_MODES) },
-    { k: 'brands', t: 'brands', label: 'Filament maker' },
+    { k: 'brands', t: 'brands', label: 'Filament maker', show: isPrint },
     { k: 'colorCount', t: 'range', label: 'Colours', min: 1, max: 6, step: 1 },
     { k: 'palettes', t: 'palettes', label: 'Presets' },
     { k: 'palette', t: 'palette', label: 'Palette' },
-    { k: 'filaments', t: 'filaments', label: 'Filament' },
+    { k: 'filaments', t: 'filaments', label: 'Filament', show: isPrint },
     { k: 'colorFreq', t: 'range', label: 'Frequency', min: 0.2, max: 8, step: 0.1, show: () => ['rings', 'stripes', 'noise'].includes(S.colorMode) },
     { k: 'colorAngle', t: 'range', label: 'Angle (°)', min: 0, max: 360, step: 1, show: () => ['stripes', 'direction'].includes(S.colorMode) },
   ]],
@@ -145,12 +150,12 @@ const SECTIONS = [
     { k: 'wood', t: 'select', label: 'Wood', options: Object.entries(WOODS).map(([k, w]) => [k, w.name]), show: () => S.board },
   ]],
   ['Printing', [
-    { k: 'material', t: 'select', label: 'Material', options: Object.entries(MATERIALS).map(([k, v]) => [k, v.name]) },
-    { k: 'wallThickness', t: 'range', label: 'Wall thickness (mm)', min: 0.4, max: 3, step: 0.05 },
-    { k: 'topBottom', t: 'range', label: 'Top/bottom (mm)', min: 0.2, max: 3, step: 0.05 },
-    { k: 'infill', t: 'range', label: 'Infill (%)', min: 0, max: 100, step: 1 },
-    { k: 'plateSize', t: 'select', label: 'Build plate', options: [[256, '256 mm (X1 / P1 / A1)'], [180, '180 mm (A1 mini)'], [320, '320 mm (H2D)']], num: true },
-    { k: 'plateSpacing', t: 'range', label: 'Spacing on plate (mm)', min: 1, max: 10, step: 0.5 },
+    { k: 'material', t: 'select', label: 'Filament type', options: Object.entries(MATERIALS).map(([k, v]) => [k, v.name]), show: isPrint },
+    { k: 'wallThickness', t: 'range', label: 'Wall thickness (mm)', min: 0.4, max: 3, step: 0.05, show: isPrint },
+    { k: 'topBottom', t: 'range', label: 'Top/bottom (mm)', min: 0.2, max: 3, step: 0.05, show: isPrint },
+    { k: 'infill', t: 'range', label: 'Infill (%)', min: 0, max: 100, step: 1, show: isPrint },
+    { k: 'plateSize', t: 'select', label: 'Build plate', options: [[256, '256 mm (X1 / P1 / A1)'], [180, '180 mm (A1 mini)'], [320, '320 mm (H2D)']], num: true, show: isPrint },
+    { k: 'plateSpacing', t: 'range', label: 'Spacing on plate (mm)', min: 1, max: 10, step: 0.5, show: isPrint },
   ]],
 ];
 
@@ -297,7 +302,12 @@ function buildControls() {
       if (c.t === 'select') {
         input = document.createElement('select');
         for (const [v, l] of c.options) { const o = document.createElement('option'); o.value = v; o.textContent = l; input.appendChild(o); }
-        input.onchange = () => { S[c.k] = c.num ? Number(input.value) : input.value; refreshVisibility(); schedule(); };
+        input.onchange = () => {
+          S[c.k] = c.num ? Number(input.value) : input.value;
+          // back to filament: colours move onto the picked makers again, pickers lock
+          if (c.k === 'craft') { S.palette = fitBrands(S.palette); syncControls(); }
+          refreshVisibility(); schedule();
+        };
       } else if (c.t === 'range') {
         input = document.createElement('input');
         Object.assign(input, { type: 'range', min: c.min, max: c.max, step: c.step });
@@ -419,7 +429,7 @@ function syncControls() {
     else if (c.t === 'palette') [...input.children].forEach((ci, i) => {
       // with a filament maker picked, colours come from the filament drop-downs only
       ci.value = S.palette[i];
-      ci.disabled = S.brands.length > 0;
+      ci.disabled = isPrint() && S.brands.length > 0;
       ci.title = ci.disabled ? 'Pick the filament below (or set Filament maker to RGB for any colour)' : '';
     });
     else if (c.t === 'filaments') syncFilaments();
@@ -439,6 +449,11 @@ function refreshVisibility() {
   for (const { c, row, input } of rows) {
     row.hidden = c.show ? !c.show() : false;
     if (c.t === 'palette' || c.t === 'filaments') [...input.children].forEach((ci, i) => { ci.hidden = i >= S.colorCount; });
+  }
+  // a block with nothing to show (e.g. Printing for wood or metal) hides as a whole
+  for (const sec of panelEl.querySelectorAll('section')) {
+    const r = sec.querySelectorAll(':scope > .row');
+    if (r.length) sec.hidden = [...r].every((x) => x.hidden);
   }
 }
 
@@ -729,7 +744,7 @@ function setBrands(ids) {
 }
 // a palette moved onto the makers' nearest filaments (unchanged for RGB)
 function fitBrands(palette) {
-  return S.brands?.length ? snapPalette(palette, S.brands) : palette;
+  return isPrint() && S.brands?.length ? snapPalette(palette, S.brands) : palette;
 }
 // Filament pickers: one per colour, a button with a swatch that opens a
 // searchable list of swatches (own shelf, then each picked maker by line).
@@ -1094,7 +1109,7 @@ boardBtn.onclick = () => { S.board = !S.board; requestFit(); syncControls(); syn
 document.getElementById('fitView').onclick = () => { frameCamera(true); };
 // Randomize: start from the default preset (Mountain landscape) and roll every block (randomize.js). The
 // blocks that are about how it is built and shown stay as they are.
-const KEEP_BLOCKS = ['Back & mounting', 'Scale figure (preview)', 'Printing'];
+const KEEP_BLOCKS = ['Material', 'Back & mounting', 'Scale figure (preview)', 'Printing'];
 function keptValues() {
   const out = {};
   for (const [title, ctrls] of SECTIONS) if (KEEP_BLOCKS.includes(title)) for (const c of ctrls) if (c.k in S) out[c.k] = structuredClone(S[c.k]);
