@@ -11,7 +11,7 @@ import { humanFigure } from './human.js';
 import { FILAMENTS, BRANDS, BRAND_IDS, brandFilaments, setActiveBrands, snapPalette, filamentFor } from './filaments.js';
 import { suggestFileName, cleanFileName } from './filename.js';
 import { estimatePrice, formatPrice } from './pricing.js';
-import { randomLook, randomBlock, RANDOM_BLOCKS } from './randomize.js';
+import { randomLook, randomBlock, RANDOM_BLOCKS, fitSockets } from './randomize.js';
 import { GRIDS } from './tilings.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
@@ -1200,6 +1200,7 @@ document.getElementById('randomize').onclick = () => {
   const start = { ...structuredClone(DEFAULTS), ...structuredClone(PRESETS[START_PRESET]), ...keptValues() };
   S = { ...start, ...randomLook(start, PALETTES), brands: [...(S.brands || [])] };
   S.palette = fitBrands(S.palette);
+  if (S.mount && S.clickMount) Object.assign(S, fitSockets(S));
   requestFit(); syncControls(); schedule();
 };
 // the small dice next to a block heading: roll just that block
@@ -1207,6 +1208,7 @@ function randomizeBlock(title) {
   forgetImage();
   S = { ...S, ...randomBlock(title, S, PALETTES) };
   if (title === 'Colour') S.palette = fitBrands(S.palette);
+  if (S.mount && S.clickMount) Object.assign(S, fitSockets(S));
   if (title === 'Panel' || title === 'Wooden board (preview)') requestFit();
   syncControls(); schedule();
 }
