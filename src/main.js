@@ -691,13 +691,21 @@ function addPieces() {
   });
 }
 
-// Preview finish of a palette colour: known filaments get their look.
-let silkEnv = null; // soft studio reflections, only for silk filaments
+// Preview finish of a palette colour: wood and metal pieces get that look,
+// printed ones the look of the known filament.
+let studioEnv = null; // soft studio reflections (silk filaments, metal)
+function studio() {
+  if (!studioEnv) studioEnv = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+  return studioEnv;
+}
 function pieceMaterial(hex) {
+  if (S.craft === 'wood') return woodMaterial(hex);
+  if (S.craft === 'metal') {
+    return new THREE.MeshStandardMaterial({ color: hex, metalness: 0.95, roughness: 0.28, envMap: studio(), envMapIntensity: 1.2, flatShading: true });
+  }
   const f = filamentFor(hex);
   if (f?.finish === 'silk') {
-    if (!silkEnv) silkEnv = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
-    const m = new THREE.MeshStandardMaterial({ color: hex, metalness: 0.55, roughness: 0.3, envMap: silkEnv, envMapIntensity: 0.9, flatShading: true });
+    const m = new THREE.MeshStandardMaterial({ color: hex, metalness: 0.55, roughness: 0.3, envMap: studio(), envMapIntensity: 0.9, flatShading: true });
     if (f.dual) dualColour(m, f.dual);
     return m;
   }
@@ -709,6 +717,31 @@ function pieceMaterial(hex) {
   }
   const m = new THREE.MeshStandardMaterial({ color: hex, roughness: f?.finish === 'matte' ? 0.85 : f?.finish === 'glossy' ? 0.4 : 0.55, flatShading: true });
   if (f?.dual) dualColour(m, f.dual);
+  return m;
+}
+
+// Wood: the palette colour is the wood tone (or stain); a procedural grain
+// runs along the panel's X axis (the pieces have no UVs, so it uses the
+// world position: wavy year rings plus fine pores).
+function woodMaterial(hex) {
+  const m = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.8, flatShading: true });
+  m.customProgramCacheKey = () => 'wood-grain';
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = 'varying vec3 vWoodPos;\n' + sh.vertexShader.replace(
+      '#include <begin_vertex>',
+      '#include <begin_vertex>\n  vWoodPos = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+    );
+    sh.fragmentShader = 'varying vec3 vWoodPos;\n' + sh.fragmentShader.replace(
+      '#include <normal_fragment_begin>',
+      `#include <normal_fragment_begin>
+  float wob = sin(vWoodPos.x * 0.013) * 14.0 + sin(vWoodPos.x * 0.041 + vWoodPos.y * 0.02) * 5.0 + sin(vWoodPos.x * 0.11) * 1.2;
+  float d = vWoodPos.y + wob + vWoodPos.z * 0.8;
+  float ring = fract(d * (0.11 + 0.03 * sin(d * 0.017)));
+  float late = smoothstep(0.6, 0.85, ring) * (1.0 - smoothstep(0.85, 1.0, ring));
+  float pore = fract(sin(dot(floor(vWoodPos.xy * vec2(0.6, 3.0)), vec2(12.9898, 78.233))) * 43758.5453);
+  diffuseColor.rgb *= mix(1.06, 0.72, late) * (0.96 + 0.06 * pore);`,
+    );
+  };
   return m;
 }
 
