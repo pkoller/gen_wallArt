@@ -112,6 +112,7 @@ const SECTIONS = [
     { k: 'palettes', t: 'palettes', label: 'Presets' },
     { k: 'palette', t: 'palette', label: 'Palette' },
     { k: 'filaments', t: 'filaments', label: 'Filament', show: isPrint },
+    { k: 'tileColor', t: 'tilecolour', label: 'Wall tiles', show: () => S.mount },
     { k: 'colorFreq', t: 'range', label: 'Frequency', min: 0.2, max: 8, step: 0.1, show: () => ['rings', 'stripes', 'noise'].includes(S.colorMode) },
     { k: 'colorAngle', t: 'range', label: 'Angle (°)', min: 0, max: 360, step: 1, show: () => ['stripes', 'direction'].includes(S.colorMode) },
   ]],
@@ -128,7 +129,6 @@ const SECTIONS = [
     { k: 'spokeWidth', t: 'range', label: 'Spoke width (mm)', min: 1.5, max: 8, step: 0.5, show: () => S.mount && S.lightweight },
     { k: 'tileThickness', t: 'range', label: 'Tile thickness (mm)', min: 2.5, max: 8, step: 0.1, show: () => S.mount },
     { k: 'tileSize', t: 'range', label: 'Max tile size (mm)', min: 80, max: 400, step: 5, show: () => S.mount },
-    { k: 'tileColor', t: 'color', label: 'Tile colour', show: () => S.mount },
     { k: 'screws', t: 'select', label: 'Screw holes / tile', options: [[0, 'None'], [1, '1'], [2, '2'], [4, '4']], num: true, show: () => S.mount },
     { k: 'screwDiameter', t: 'select', label: 'Screw size', options: [[3, '3 mm'], [3.5, '3.5 mm'], [4, '4 mm'], [5, '5 mm']], num: true, show: () => S.mount && S.screws > 0 },
     { k: 'clickMount', t: 'check', label: 'Click pins', show: () => S.mount },
@@ -200,6 +200,7 @@ function applyPreset(values) {
   const brands = S.brands || [];
   S = { ...structuredClone(DEFAULTS), ...withoutObsolete(structuredClone(values)) };
   if (!('brands' in values)) { S.brands = [...brands]; S.palette = fitBrands(S.palette); }
+  fitTile();
   syncControls(); schedule();
 }
 
@@ -293,7 +294,7 @@ function buildControls() {
       sec.querySelector('h2').appendChild(dice);
     }
     for (const c of ctrls) {
-      const row = document.createElement(['range', 'seed', 'palette', 'palettes', 'filaments', 'brands'].includes(c.t) ? 'div' : 'label');
+      const row = document.createElement(['range', 'seed', 'palette', 'palettes', 'filaments', 'brands', 'tilecolour'].includes(c.t) ? 'div' : 'label');
       row.className = 'row';
       const name = document.createElement('span');
       name.className = 'name';
@@ -309,7 +310,7 @@ function buildControls() {
           if (c.k === 'craft') {
             // wood: one light wood tone (like maple or birch)
             if (S.craft === 'wood') { S.colorCount = 1; S.palette[0] = '#e3c69c'; }
-            S.palette = fitBrands(S.palette); syncControls();
+            S.palette = fitBrands(S.palette); fitTile(); syncControls();
           }
           refreshVisibility(); schedule();
         };
@@ -402,6 +403,14 @@ function buildControls() {
         };
         input.appendChild(tools);
         row.classList.add('wide');
+      } else if (c.t === 'tilecolour') {
+        // the wall tiles' own colour: a colour field and a filament drop-down
+        input = document.createElement('div');
+        input.className = 'tilecolour';
+        const ci = document.createElement('input');
+        ci.type = 'color';
+        ci.oninput = () => { S.tileColor = ci.value; syncFilaments(); schedule(); };
+        input.append(ci, filamentPicker('tile'));
       } else if (c.t === 'color') {
         input = document.createElement('input');
         input.type = 'color';
@@ -438,6 +447,13 @@ function syncControls() {
       ci.title = ci.disabled ? 'Pick the filament below (or set Filament maker to RGB for any colour)' : '';
     });
     else if (c.t === 'filaments') syncFilaments();
+    else if (c.t === 'tilecolour') {
+      const ci = input.querySelector('input[type=color]');
+      ci.value = S.tileColor;
+      ci.disabled = isPrint() && S.brands.length > 0;
+      ci.title = ci.disabled ? 'Pick the filament next to it (or set Filament maker to RGB for any colour)' : 'Wall tile colour';
+      input.querySelector('.fpick').hidden = !isPrint();
+    }
     else if (c.t === 'brands') {
       const [sel, ticks] = input.children;
       if (S.brands.length > 1) brandMix = true;
@@ -778,11 +794,16 @@ function setBrands(ids) {
   S.brands = BRAND_IDS.filter((id) => ids.includes(id));
   if (S.brands.length > 1) brandMix = true;
   S.palette = fitBrands(S.palette);
+  fitTile();
   syncControls(); schedule();
 }
 // a palette moved onto the makers' nearest filaments (unchanged for RGB)
 function fitBrands(palette) {
   return isPrint() && S.brands?.length ? snapPalette(palette, S.brands, S.colorCount) : palette;
+}
+// the wall tiles' colour moved onto the makers' nearest filament, like the palette
+function fitTile() {
+  if (isPrint() && S.brands?.length) S.tileColor = snapPalette([S.tileColor], S.brands, 1)[0];
 }
 // Filament pickers: one per colour, a button with a swatch that opens a
 // searchable list of swatches (own shelf, then each picked maker by line).
@@ -802,6 +823,12 @@ function filamentGroups() {
 // that colour's mesh is swapped (no rebuild); leaving the list puts it back.
 let hoverPreview = null; // { mesh, original }
 function previewColour(i, hex) {
+  if (i === 'tile') {
+    hoverPreview = { tile: true };
+    tileMeshes.forEach((m, k) => m.material.color.set(hex).offsetHSL(0, 0, k % 2 ? -0.04 : 0));
+    return;
+  }
+  if (hoverPreview?.tile) endPreview();
   const mesh = group.children.find((m) => m.userData.colour === i);
   if (!mesh) return;
   if (!hoverPreview || hoverPreview.mesh !== mesh) { endPreview(); hoverPreview = { mesh, original: mesh.material }; }
@@ -811,6 +838,11 @@ function previewColour(i, hex) {
 }
 function endPreview() {
   if (!hoverPreview) return;
+  if (hoverPreview.tile) {
+    tileMeshes.forEach((m, k) => m.material.color.set(S.tileColor).offsetHSL(0, 0, k % 2 ? -0.04 : 0));
+    hoverPreview = null;
+    return;
+  }
   const { mesh, original } = hoverPreview;
   if (mesh.material !== original) { mesh.material.dispose(); mesh.material = original; mesh.renderOrder = original.transparent ? 1 : 0; }
   hoverPreview = null;
@@ -826,6 +858,8 @@ function closePicker() {
 }
 document.addEventListener('pointerdown', (e) => { if (openPicker && !openPicker.contains(e.target)) closePicker(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && openPicker) { const b = openPicker.querySelector('.fpick-btn'); closePicker(); b.focus(); } });
+// i: palette slot 0..5, or 'tile' for the wall tiles
+const slotColour = (i) => (i === 'tile' ? S.tileColor : S.palette[i]);
 function filamentPicker(i) {
   const el = document.createElement('div');
   el.className = 'fpick';
@@ -836,7 +870,7 @@ function filamentPicker(i) {
     closePicker();
     openPicker = el;
     el.classList.add('open');
-    const cur = String(S.palette[i]).toLowerCase();
+    const cur = String(slotColour(i)).toLowerCase();
     pop.innerHTML = '<input type="search" class="fpick-find" placeholder="Search colours…" aria-label="Search colours" /><div class="fpick-list" role="listbox"></div>';
     const list = pop.querySelector('.fpick-list');
     list.innerHTML = filamentGroups().map(([title, items]) => `<div class="fpick-group"><b>${escHTML(title)}</b>` +
@@ -846,7 +880,7 @@ function filamentPicker(i) {
     list.onfocusin = (e) => { const b = e.target.closest('button[data-hex]'); if (b) previewColour(i, b.dataset.hex); };
     list.onclick = (e) => {
       const b = e.target.closest('button[data-hex]'); if (!b) return;
-      S.palette[i] = b.dataset.hex;
+      if (i === 'tile') S.tileColor = b.dataset.hex; else S.palette[i] = b.dataset.hex;
       closePicker(); syncControls(); schedule(); btn.focus();
     };
     const find = pop.querySelector('.fpick-find');
@@ -867,12 +901,14 @@ function filamentPicker(i) {
 
 // Keep the filament pickers in step with the palette
 function syncFilaments() {
-  document.querySelectorAll('.filaments .fpick').forEach((el, i) => {
-    const hex = S.palette[i], f = filamentFor(hex);
+  const show = (el, hex, label) => {
+    const f = filamentFor(hex);
     el.querySelector('.fpick-btn i').style.background = swatchBg(hex);
-    el.querySelector('.fpick-btn span').textContent = `Colour ${i + 1}: ${f ? f.name : `custom ${hex}`}`;
+    el.querySelector('.fpick-btn span').textContent = `${label}: ${f ? f.name : `custom ${hex}`}`;
     el.querySelector('.fpick-btn').title = f ? f.name : hex;
-  });
+  };
+  document.querySelectorAll('.filaments .fpick').forEach((el, i) => show(el, S.palette[i], `Colour ${i + 1}`));
+  document.querySelectorAll('.tilecolour .fpick').forEach((el) => show(el, S.tileColor, 'Tiles'));
 }
 
 function finishScene() {
@@ -1013,7 +1049,7 @@ function regenerate() {
     <div><b>${layout.pieces.length}</b> pieces</div>
     <div><b>${plates.length}</b> plates</div>
     <div><b>${fmtGrams(est.grams)}</b> ${(MATERIALS[S.material] || MATERIALS.pla).name} · ${est.metres.toFixed(0)} m</div>
-    <div class="swatches">${counts.map((n, c) => `<span title="${filamentFor(S.palette[c]) ? filamentFor(S.palette[c]).name + ': ' : ''}${n} pieces, ${fmtGrams(est.perColor[c] || 0)}"><i style="background:${swatchBg(S.palette[c])}"></i>${n} · ${fmtGrams(est.perColor[c] || 0)}</span>`).join('')}${est.tileGrams ? `<span title="wall tiles"><i style="background:${S.tileColor}"></i>tiles · ${fmtGrams(est.tileGrams)}</span>` : ''}</div>
+    <div class="swatches">${counts.map((n, c) => `<span title="${filamentFor(S.palette[c]) ? filamentFor(S.palette[c]).name + ': ' : ''}${n} pieces, ${fmtGrams(est.perColor[c] || 0)}"><i style="background:${swatchBg(S.palette[c])}"></i>${n} · ${fmtGrams(est.perColor[c] || 0)}</span>`).join('')}${est.tileGrams ? `<span title="wall tiles${filamentFor(S.tileColor) ? ': ' + filamentFor(S.tileColor).name : ''}"><i style="background:${swatchBg(S.tileColor)}"></i>tiles · ${fmtGrams(est.tileGrams)}</span>` : ''}</div>
     ${tiles ? `<div><b>${tiles.plan.tiles.length}</b> wall tiles · ${tiles.plan.tiles.reduce((a, t) => a + t.screws.length, 0)} screws · ${tiles.plan.connectors.length} connectors${tiles.plan.keyhole ? ' · keyhole' : ''}</div>` : ''}
     ${layout.freeBlades ? `<div class="warn">${layout.freeBlades} edge blades overhang their trimmed base by more than 45°: print those with supports</div>` : ''}
     ${layout.trimmed || layout.dropped ? `<div>${layout.trimmed} edge pieces trimmed${layout.dropped ? `, ${layout.dropped} slivers left out` : ''}</div>` : ''}

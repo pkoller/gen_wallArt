@@ -334,11 +334,11 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}) {
     `Plates: ${plateNo}`,
     ...plates.map((p, i) => `  plate ${i + 1}: colour ${p.color + 1} (${colourLabel(p.hex)}), ${p.items.length} pieces`),
   ];
-  if (tileLines.length) lines.push(`Wall tiles (colour ${s.tileColor}):`, ...tileLines, `  connectors: ${tiles.plan.connectors.length} (+2 spares)`);
+  if (tileLines.length) lines.push(`Wall tiles (colour ${colourLabel(s.tileColor)}):`, ...tileLines, `  connectors: ${tiles.plan.connectors.length} (+2 spares)`);
   const mat = (MATERIALS[s.material] || MATERIALS.pla).name;
   lines.push(`Filament estimate: ${est.grams.toFixed(0)} g ${mat} (${est.metres.toFixed(0)} m of 1.75 mm), at ${s.wallThickness} mm walls, ${s.topBottom} mm top/bottom, ${s.infill} % infill`,
     ...est.perColor.map((g, i) => g > 0 ? `  colour ${i + 1} (${colourLabel(s.palette[i])}): ${g.toFixed(0)} g` : '').filter(Boolean),
-    ...(est.tileGrams > 0 ? [`  wall tiles (${s.tileColor}): ${est.tileGrams.toFixed(0)} g (pins and connectors not included)`] : []),
+    ...(est.tileGrams > 0 ? [`  wall tiles (${colourLabel(s.tileColor)}): ${est.tileGrams.toFixed(0)} g (pins and connectors not included)`] : []),
     '  Match these settings in your slicer for the estimate to hold.', '', 'Printing',
     '- Open each .3mf in Bambu Studio, load the matching filament, slice and print.',
     '- The .svg next to each piece plate shows which numbered piece is where.');

@@ -32,8 +32,12 @@ h2 .dice-mini:hover { opacity: 1; filter: none; transform: rotate(-12deg); }
 .row { display: grid; grid-template-columns: 110px 1fr 40px; align-items: center; gap: 8px; margin: 6px 0; }
 .row[hidden] { display: none; }
 .row .name { color: #444; }
-.row select, .row input[type=file], .row .palette, .row .seed, .row .filaments { grid-column: 2 / 4; }
+.row select, .row input[type=file], .row .palette, .row .seed, .row .filaments, .row .tilecolour { grid-column: 2 / 4; }
 .filaments { display: flex; flex-direction: column; gap: 4px; }
+.tilecolour { display: flex; gap: 6px; align-items: flex-start; }
+.tilecolour input[type=color] { flex: none; width: 34px; height: 30px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; }
+.tilecolour input[type=color]:disabled { opacity: 0.45; cursor: not-allowed; }
+.tilecolour .fpick { flex: 1; min-width: 0; }
 .fpick { position: relative; }
 .fpick[hidden] { display: none; }
 .fpick-btn { width: 100%; display: flex; align-items: center; gap: 8px; text-align: left; padding: 4px 8px; }

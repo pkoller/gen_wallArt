@@ -29,7 +29,8 @@ Everything runs client-side. There is no server, account or build step.
   ELEGOO, eSUN, SUNLU, Extrudr, Prusament or Polymaker (incl. Panchroma), or *Mix makers…* and tick several. The palette moves to the
   nearest real PLA colours of those makers (CIEDE2000, weighted so colourful
   tones stay colourful; different colours stay different, dark-to-light order kept), palette presets and Randomize do the same, and each colour gets a
-  drop-down of the makers' colours by product line. Matte, glossy, silk,
+  drop-down of the makers' colours by product line; the wall tiles get their own
+  colour field and filament drop-down there too. Matte, glossy, silk,
   translucent and two-colour filaments show their finish in the preview, and
   the print kit names them. Colour lists: Bambu Lab from Bambu Studio's
   official colour codes, the others from the Open Filament Database
