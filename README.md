@@ -26,7 +26,7 @@ Everything runs client-side. There is no server, account or build step.
 - **Palettes:** 12 built-in palettes plus your own colours. Save your own presets;
   the four built-in presets are locked.
 - **Filament makers:** under the colour mode, pick RGB (any colour), Bambu Lab,
-  ELEGOO, eSUN, SUNLU or Extrudr, or *Mix makers…* and tick several. The palette moves to the
+  ELEGOO, eSUN, SUNLU, Extrudr, Prusament or Polymaker (incl. Panchroma), or *Mix makers…* and tick several. The palette moves to the
   nearest real PLA colours of those makers (CIEDE2000, weighted so colourful
   tones stay colourful; different colours stay different, dark-to-light order kept), palette presets and Randomize do the same, and each colour gets a
   drop-down of the makers' colours by product line. Matte, glossy, silk,
@@ -218,7 +218,7 @@ privacy notice (Datenschutzerklärung) and, if it is commercial, an imprint.
 | --- | --- |
 | `index.html`, `style.css` | Page and styles |
 | `src/main.js` | UI, 3D preview, presets, wiring |
-| `src/filaments.js`, `src/filament-brands.js` | Own filaments, maker colour lists (Bambu Lab, ELEGOO, eSUN, SUNLU, Extrudr), nearest-filament matching |
+| `src/filaments.js`, `src/filament-brands.js` | Own filaments, maker colour lists (Bambu Lab, ELEGOO, eSUN, SUNLU, Extrudr, Prusament, Polymaker), nearest-filament matching |
 | `src/layout.js` | Grid, panel shapes, per-piece parameters, no-touch check, defaults |
 | `src/tilings.js` | All grids as cell outlines (hat substitution after Kaplan's hatviz) |
 | `src/fields.js`, `src/noise.js` | Height / lean / colour patterns, seeded noise |
