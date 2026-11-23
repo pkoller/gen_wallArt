@@ -78,7 +78,9 @@ export function createFields(s, image) {
       case 'noise': return clamp01(0.5 + 0.75 * simplex.fbm(u * freq + 13.1, v * freq + 7.7, 3));
       case 'spiral': {
         const ang = Math.atan2(y, x);
-        return 0.5 + 0.5 * Math.cos(ang * 3 + r * freq * Math.PI * 2 + phase);
+        // whole number of arms, or the pattern breaks along one line
+        const arms = Math.max(1, Math.round(s.spiralArms ?? 3));
+        return 0.5 + 0.5 * Math.cos(ang * arms + r * freq * Math.PI * 2 + phase);
       }
       case 'image': return image ? image.luma(u, v) : 0.5;
       default: return 1;

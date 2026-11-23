@@ -84,6 +84,7 @@ const SECTIONS = [
     { k: 'maxHeight', t: 'range', label: 'Max height (mm)', min: 1, max: 120, step: 1 },
     { k: 'heightFreq', t: 'range', label: 'Frequency', min: 0.1, max: 6, step: 0.05, show: () => ['rings', 'waves', 'ripple', 'noise', 'spiral'].includes(S.heightPattern) },
     { k: 'heightPhase', t: 'range', label: 'Phase', min: 0, max: 1, step: 0.01, show: () => ['rings', 'waves', 'ripple', 'spiral'].includes(S.heightPattern) },
+    { k: 'spiralArms', t: 'range', label: 'Spiral arms', min: 1, max: 12, step: 1, show: () => S.heightPattern === 'spiral' },
     { k: 'heightAngle', t: 'range', label: 'Angle (°)', min: 0, max: 360, step: 1, show: () => ['waves', 'ramp'].includes(S.heightPattern) },
     { k: 'centerX', t: 'range', label: 'Centre X', min: -1, max: 1, step: 0.01 },
     { k: 'centerY', t: 'range', label: 'Centre Y', min: -1, max: 1, step: 0.01 },
@@ -307,7 +308,7 @@ function buildControls() {
         out.oninput = () => {
           const v = parseFloat(out.value.replace(',', '.'));
           if (!Number.isFinite(v)) return;
-          S[c.k] = c.step >= 1 && Number.isInteger(c.step) && c.k === 'colorCount' ? Math.round(v) : v;
+          S[c.k] = c.step >= 1 && Number.isInteger(c.step) && ['colorCount', 'spiralArms'].includes(c.k) ? Math.round(v) : v;
           input.value = v;
           refreshVisibility(); schedule();
         };

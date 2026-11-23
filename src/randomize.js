@@ -50,6 +50,7 @@ export const RANDOM_BLOCKS = {
       maxHeight: minHeight + range(14, 40, 1),
       heightFreq: range(0.5, heightPattern === 'noise' ? 2 : 3, 0.05),
       heightPhase: range(0, 1),
+      spiralArms: pick([1, 2, 3, 3, 4, 5, 6, 8]),
       heightAngle: range(0, 360, 1),
       heightInvert: chance(0.25),
       centerX: chance(0.6) ? 0 : range(-0.35, 0.35),

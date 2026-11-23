@@ -22,6 +22,7 @@ export const DEFAULTS = {
   heightPattern: 'rings',
   heightFreq: 1.5,
   heightPhase: 0,
+  spiralArms: 3,         // number of arms of the spiral surface
   heightAngle: 30,
   heightInvert: false,
   centerX: 0,

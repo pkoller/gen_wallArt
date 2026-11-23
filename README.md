@@ -15,7 +15,7 @@ Everything runs client-side. There is no server, account or build step.
   floret / type 5). New grids have the same area per piece as the hexagon of
   the same piece size.
 - **Patterns:**
-  - height: rings, waves, ripple, dome, ramp, noise, spiral, image
+  - height: rings, waves, ripple, dome, ramp, noise, spiral (1–12 arms), image
   - lean: fixed, radial, inward, swirl, flow, follow the surface, random (radial,
     inward and swirl turn around their own lean centre; it also slides the flow)
   - colour: by height, rings, stripes, noise, direction, random, image
