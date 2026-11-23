@@ -305,7 +305,11 @@ function buildControls() {
         input.onchange = () => {
           S[c.k] = c.num ? Number(input.value) : input.value;
           // back to filament: colours move onto the picked makers again, pickers lock
-          if (c.k === 'craft') { S.palette = fitBrands(S.palette); syncControls(); }
+          if (c.k === 'craft') {
+            // wood: one light wood tone (like maple or birch)
+            if (S.craft === 'wood') { S.colorCount = 1; S.palette[0] = '#e3c69c'; }
+            S.palette = fitBrands(S.palette); syncControls();
+          }
           refreshVisibility(); schedule();
         };
       } else if (c.t === 'range') {
