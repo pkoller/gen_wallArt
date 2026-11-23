@@ -25,6 +25,15 @@ Everything runs client-side. There is no server, account or build step.
   would touch a neighbour are shortened automatically.
 - **Palettes:** 12 built-in palettes plus your own colours. Save your own presets;
   the four built-in presets are locked.
+- **Filament makers:** under the colour mode, pick RGB (any colour), Bambu Lab,
+  ELEGOO or eSUN, or *Mix makers…* and tick several. The palette moves to the
+  nearest real PLA colours of those makers (CIEDE2000; different colours stay
+  different), palette presets and Randomize do the same, and each colour gets a
+  drop-down of the makers' colours by product line. Matte, glossy, silk,
+  translucent and two-colour filaments show their finish in the preview, and
+  the print kit names them. Colour lists: Bambu Lab from Bambu Studio's
+  official colour codes, ELEGOO and eSUN from the Open Filament Database
+  (`src/filament-brands.js`, reference colours, not measurements).
 - **Print kit (.zip):**
   - one 3MF per colour plate (Bambu Studio), every piece numbered and
     with its number recessed into the back
@@ -204,6 +213,7 @@ privacy notice (Datenschutzerklärung) and, if it is commercial, an imprint.
 | --- | --- |
 | `index.html`, `style.css` | Page and styles |
 | `src/main.js` | UI, 3D preview, presets, wiring |
+| `src/filaments.js`, `src/filament-brands.js` | Own filaments, maker colour lists (Bambu Lab, ELEGOO, eSUN), nearest-filament matching |
 | `src/layout.js` | Grid, panel shapes, per-piece parameters, no-touch check, defaults |
 | `src/tilings.js` | All grids as cell outlines (hat substitution after Kaplan's hatviz) |
 | `src/fields.js`, `src/noise.js` | Height / lean / colour patterns, seeded noise |

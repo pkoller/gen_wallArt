@@ -46,6 +46,7 @@ export const DEFAULTS = {
   colorFreq: 2,
   colorAngle: 0,
   palette: ['#1d3fbf', '#f2f0ea', '#e2462c', '#f2b31c', '#1f8a6e', '#232323'],
+  brands: [],           // filament makers the colours come from ([] = any RGB colour)
   seed: 7,
   // back of the pieces
   backNumbers: true,

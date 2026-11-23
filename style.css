@@ -36,6 +36,11 @@ h2 .dice-mini:hover { opacity: 1; filter: none; transform: rotate(-12deg); }
 .filaments { display: flex; flex-direction: column; gap: 4px; }
 .filaments select { width: 100%; }
 .filaments select[hidden] { display: none; }
+.row .brands { grid-column: 2 / 4; display: flex; flex-direction: column; gap: 4px; }
+.brands select { width: 100%; }
+.brand-ticks { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; }
+.brand-ticks[hidden] { display: none; }
+.brand-ticks label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 .row input[type=range] { width: 100%; accent-color: var(--accent); }
 .row output { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
 select, input[type=number] { width: 100%; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: #fff; font: inherit; }

@@ -8,7 +8,7 @@ import { loadManifold, socketTooShallow, fromManifold } from './csg.js';
 import { planTiles, tileSections, tileHoles, tileSolid } from './tiles.js';
 import { BOARD_SHAPES, WOODS, boardMesh, boardContent } from './board.js';
 import { humanFigure } from './human.js';
-import { FILAMENTS, filamentFor } from './filaments.js';
+import { FILAMENTS, BRANDS, BRAND_IDS, brandFilaments, setActiveBrands, snapPalette, filamentFor } from './filaments.js';
 import { suggestFileName, cleanFileName } from './filename.js';
 import { estimatePrice, formatPrice } from './pricing.js';
 import { randomLook, randomBlock, RANDOM_BLOCKS } from './randomize.js';
@@ -101,6 +101,7 @@ const SECTIONS = [
   ]],
   ['Colour', [
     { k: 'colorMode', t: 'select', label: 'Mode', options: opts(COLOR_MODES) },
+    { k: 'brands', t: 'brands', label: 'Filament maker' },
     { k: 'colorCount', t: 'range', label: 'Colours', min: 1, max: 6, step: 1 },
     { k: 'palettes', t: 'palettes', label: 'Presets' },
     { k: 'palette', t: 'palette', label: 'Palette' },
@@ -190,7 +191,9 @@ function withoutObsolete(o) {
 
 function applyPreset(values) {
   requestFit();
+  const brands = S.brands || [];
   S = { ...structuredClone(DEFAULTS), ...withoutObsolete(structuredClone(values)) };
+  if (!('brands' in values)) { S.brands = [...brands]; S.palette = fitBrands(S.palette); }
   syncControls(); schedule();
 }
 
@@ -284,7 +287,7 @@ function buildControls() {
       sec.querySelector('h2').appendChild(dice);
     }
     for (const c of ctrls) {
-      const row = document.createElement(['range', 'seed', 'palette', 'palettes', 'filaments'].includes(c.t) ? 'div' : 'label');
+      const row = document.createElement(['range', 'seed', 'palette', 'palettes', 'filaments', 'brands'].includes(c.t) ? 'div' : 'label');
       row.className = 'row';
       const name = document.createElement('span');
       name.className = 'name';
@@ -329,8 +332,6 @@ function buildControls() {
         input.className = 'filaments';
         for (let i = 0; i < 6; i++) {
           const sel = document.createElement('select');
-          sel.innerHTML = `<option value="">Colour ${i + 1}: custom</option>` +
-            FILAMENTS.map((f) => `<option value="${f.hex}">Colour ${i + 1}: ${f.name}</option>`).join('');
           sel.onchange = () => {
             if (!sel.value) return;
             S.palette[i] = sel.value;
@@ -338,6 +339,27 @@ function buildControls() {
           };
           input.appendChild(sel);
         }
+      } else if (c.t === 'brands') {
+        // one maker, or several (Mix: tick the makers to combine)
+        input = document.createElement('div');
+        input.className = 'brands';
+        const sel = document.createElement('select');
+        sel.innerHTML = '<option value="">RGB (any colour)</option>' +
+          BRAND_IDS.map((id) => `<option value="${id}">${BRANDS[id].name}</option>`).join('') +
+          '<option value="mix">Mix makers…</option>';
+        const ticks = document.createElement('div');
+        ticks.className = 'brand-ticks';
+        ticks.innerHTML = BRAND_IDS.map((id) => `<label><input type="checkbox" value="${id}" /> ${BRANDS[id].name}</label>`).join('');
+        sel.onchange = () => {
+          brandMix = sel.value === 'mix';
+          if (brandMix) { ticks.hidden = false; if (!S.brands.length) setBrands([BRAND_IDS[0]]); else syncControls(); }
+          else setBrands(sel.value ? [sel.value] : []);
+        };
+        ticks.onchange = () => {
+          const ids = [...ticks.querySelectorAll('input:checked')].map((x) => x.value);
+          setBrands(ids);
+        };
+        input.append(sel, ticks);
       } else if (c.t === 'seed') {
         input = document.createElement('div');
         input.className = 'seed';
@@ -357,7 +379,7 @@ function buildControls() {
           b.type = 'button';
           b.title = name;
           b.innerHTML = cols.map((h) => `<i style="background:${h}"></i>`).join('') + `<span>${name}</span>`;
-          b.onclick = () => { S.palette = [...cols]; syncControls(); schedule(); };
+          b.onclick = () => { S.palette = fitBrands([...cols]); syncControls(); schedule(); };
           input.appendChild(b);
         }
         const tools = document.createElement('div');
@@ -395,13 +417,22 @@ function buildControls() {
 }
 
 function syncControls() {
+  if (!Array.isArray(S.brands)) S.brands = [];
+  setActiveBrands(S.brands);
   for (const { c, input, out } of rows) {
     if (c.t === 'select') input.value = String(S[c.k]);
     else if (c.t === 'range') { input.value = S[c.k]; out.value = S[c.k]; }
     else if (c.t === 'check') input.checked = !!S[c.k];
     else if (c.t === 'color') input.value = S[c.k];
     else if (c.t === 'palette') [...input.children].forEach((ci, i) => { ci.value = S.palette[i]; });
-    else if (c.t === 'filaments') [...input.children].forEach((sel, i) => { sel.value = filamentFor(S.palette[i])?.hex || ''; });
+    else if (c.t === 'filaments') { fillFilamentOptions(input); [...input.children].forEach((sel, i) => { sel.value = filamentFor(S.palette[i])?.hex || ''; }); }
+    else if (c.t === 'brands') {
+      const [sel, ticks] = input.children;
+      if (S.brands.length > 1) brandMix = true;
+      sel.value = brandMix ? 'mix' : (S.brands[0] || '');
+      ticks.hidden = !brandMix;
+      ticks.querySelectorAll('input').forEach((x) => { x.checked = S.brands.includes(x.value); });
+    }
     else if (c.t === 'seed') input.querySelector('input').value = S.seed;
   }
   refreshVisibility();
@@ -614,14 +645,16 @@ function pieceMaterial(hex) {
       emissive: hex, emissiveIntensity: 0.18, clearcoat: 0.6, flatShading: true,
     });
   }
-  return new THREE.MeshStandardMaterial({ color: hex, roughness: 0.55, flatShading: true });
+  const m = new THREE.MeshStandardMaterial({ color: hex, roughness: f?.finish === 'matte' ? 0.85 : f?.finish === 'glossy' ? 0.4 : 0.55, flatShading: true });
+  if (f?.dual) dualColour(m, f.dual);
+  return m;
 }
 
 // Dual-colour (coextruded) silk: each face shows one colour or the other
 // depending on which way it faces you, so the colour shifts as you move.
 function dualColour(m, [a, b]) {
   m.color.set('#ffffff');
-  m.customProgramCacheKey = () => 'dual-silk';
+  m.customProgramCacheKey = () => 'dual-colour';
   m.onBeforeCompile = (sh) => {
     sh.uniforms.dualA = { value: new THREE.Color(a) };
     sh.uniforms.dualB = { value: new THREE.Color(b) };
@@ -636,6 +669,42 @@ function dualColour(m, [a, b]) {
 function swatchBg(hex) {
   const d = filamentFor(hex)?.dual;
   return d ? `linear-gradient(135deg, ${d[0]} 50%, ${d[1]} 50%)` : hex;
+}
+
+// ---------- Filament makers ----------
+// S.brands: the makers the colours come from. [] = any colour (RGB).
+let brandMix = false; // "Mix makers" picked (stays on with a single tick)
+function setBrands(ids) {
+  S.brands = BRAND_IDS.filter((id) => ids.includes(id));
+  if (S.brands.length > 1) brandMix = true;
+  S.palette = fitBrands(S.palette);
+  syncControls(); schedule();
+}
+// a palette moved onto the makers' nearest filaments (unchanged for RGB)
+function fitBrands(palette) {
+  return S.brands?.length ? snapPalette(palette, S.brands) : palette;
+}
+// Filament drop-downs: own shelf, then each picked maker's colours by line
+let filamentOptionsKey = null;
+function fillFilamentOptions(box) {
+  const key = S.brands.join(',');
+  if (key === filamentOptionsKey && box.children[0]?.options.length) return;
+  filamentOptionsKey = key;
+  const many = S.brands.length > 1;
+  const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  [...box.children].forEach((sel, i) => {
+    let html = `<option value="">Colour ${i + 1}: custom</option>`;
+    html += `<optgroup label="My filaments">${FILAMENTS.map((f) => `<option value="${f.hex}">Colour ${i + 1}: ${esc(f.name)}</option>`).join('')}</optgroup>`;
+    for (const id of S.brands) {
+      const lines = new Map();
+      for (const f of brandFilaments(id)) { if (!lines.has(f.line)) lines.set(f.line, []); lines.get(f.line).push(f); }
+      for (const [line, list] of lines) {
+        html += `<optgroup label="${esc(BRANDS[id].name)} · ${esc(line)}">` + list.map((f) =>
+          `<option value="${f.hex}">Colour ${i + 1}: ${esc(many ? f.name : `${f.line} ${f.colour}`)}</option>`).join('') + '</optgroup>';
+      }
+    }
+    sel.innerHTML = html;
+  });
 }
 
 // Keep the filament drop-downs in step with the colour pickers
@@ -928,13 +997,15 @@ function forgetImage() {
 document.getElementById('randomize').onclick = () => {
   forgetImage();
   const start = { ...structuredClone(DEFAULTS), ...structuredClone(PRESETS[START_PRESET]), ...keptValues() };
-  S = { ...start, ...randomLook(start, PALETTES) };
+  S = { ...start, ...randomLook(start, PALETTES), brands: [...(S.brands || [])] };
+  S.palette = fitBrands(S.palette);
   requestFit(); syncControls(); schedule();
 };
 // the small dice next to a block heading: roll just that block
 function randomizeBlock(title) {
   forgetImage();
   S = { ...S, ...randomBlock(title, S, PALETTES) };
+  if (title === 'Colour') S.palette = fitBrands(S.palette);
   if (title === 'Panel' || title === 'Wooden board (preview)') requestFit();
   syncControls(); schedule();
 }
