@@ -47,6 +47,11 @@ Everything runs client-side. There is no server, account or build step.
   per colour and for the tiles.
 - **Preview extras:** wooden board (shape, thickness, margin, wood type) and a
   person for scale.
+- **Design in the URL:** every setting that differs from the defaults is kept in
+  the address (`#v=1&width=650&palette=203a35-527166-…`). *Copy link* shares
+  the exact design; the browser's Back / Forward buttons step through earlier
+  designs (one step per finished change, not per slider pixel). A link wins over
+  the design autosaved in the browser. An uploaded photo is never in the link.
 
 ## Run locally
 

@@ -930,6 +930,7 @@ renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, came
 // ---------- regenerate ----------
 let pending = false;
 function schedule() {
+  updateURL();
   if (pending) return;
   pending = true;
   requestAnimationFrame(() => { pending = false; regenerate(); });
@@ -1269,6 +1270,78 @@ reqForm.onsubmit = async (e) => {
   }
 };
 
+// ---------- the design in the URL (share a link; Back / Forward = undo / redo) ----------
+// #v=1&width=650&palette=203a35-527166-…&brands=bambu-esun: only what differs
+// from DEFAULTS. The uploaded photo never goes in (too big).
+const URL_SKIP = ['image'];
+const isHex = (s) => /^#[0-9a-f]{6}$/i.test(s);
+function designHash(s) {
+  const p = new URLSearchParams({ v: '1' });
+  for (const k of new Set([...Object.keys(DEFAULTS), ...Object.keys(s)])) {
+    const v = s[k];
+    if (URL_SKIP.includes(k) || v === undefined || JSON.stringify(v) === JSON.stringify(DEFAULTS[k])) continue;
+    if (Array.isArray(v)) p.set(k, v.map((x) => String(x).replace(/^#/, '')).join('-'));
+    else if (typeof v === 'boolean') p.set(k, v ? '1' : '0');
+    else if (typeof v === 'number' || typeof v === 'string') p.set(k, isHex(v) ? v.slice(1) : String(v));
+  }
+  return '#' + p.toString();
+}
+// null when the hash holds no design
+function designFromHash(hash) {
+  const p = new URLSearchParams(hash.replace(/^#/, ''));
+  if (!p.has('v')) return null;
+  const out = {};
+  for (const [k, raw] of p) {
+    if (k === 'v' || URL_SKIP.includes(k)) continue;
+    const d = DEFAULTS[k];
+    if (Array.isArray(d)) {
+      const items = raw ? raw.split('-') : [];
+      out[k] = k === 'palette' ? items.filter((h) => /^[0-9a-f]{6}$/i.test(h)).map((h) => '#' + h.toLowerCase()) : items;
+      if (k === 'palette') while (out[k].length < d.length) out[k].push(d[out[k].length]);
+    } else if (typeof d === 'boolean') out[k] = raw === '1' || raw === 'true';
+    else if (typeof d === 'number') { const n = Number(raw); if (Number.isFinite(n)) out[k] = n; }
+    else if (typeof d === 'string') out[k] = isHex(d) ? '#' + raw : raw;
+    else if (d === undefined) out[k] = raw !== '' && Number.isFinite(Number(raw)) ? Number(raw) : raw; // e.g. removed settings
+  }
+  // URLs postdate the separate lean centre: a missing one is the default, not the surface centre
+  return { ...structuredClone(DEFAULTS), ...withoutObsolete({ dirCenterX: DEFAULTS.dirCenterX, dirCenterY: DEFAULTS.dirCenterY, ...out }) };
+}
+// While a slider is dragged or a number typed, the same history entry is
+// rewritten; the next finished action (change event, click) starts a new one.
+let urlEntryOpen = false, urlTimer = 0;
+function writeURL() {
+  clearTimeout(urlTimer); urlTimer = 0;
+  const hash = designHash(S);
+  if (hash === location.hash) return;
+  history[urlEntryOpen ? 'replaceState' : 'pushState'](null, '', hash);
+  urlEntryOpen = true;
+}
+function updateURL() { if (!urlTimer) urlTimer = setTimeout(writeURL, 250); } // browsers limit history calls
+function closeURLEntry() { if (urlTimer) writeURL(); urlEntryOpen = false; }
+// capture phase: runs before the control's own handler, so the finished drag lands in its own entry
+document.addEventListener('change', closeURLEntry, true);
+document.addEventListener('click', closeURLEntry, true);
+const FIT_KEYS = ['width', 'height', 'shape', 'human', 'board', 'boardMargin', 'boardShape', 'humanHeight', 'hangHeight'];
+window.addEventListener('popstate', () => {
+  const d = designFromHash(location.hash);
+  if (!d) return;
+  clearTimeout(urlTimer); urlTimer = 0; urlEntryOpen = false;
+  if (FIT_KEYS.some((k) => S[k] !== d[k])) requestFit();
+  S = d;
+  syncControls(); syncBoardBtn(); schedule();
+  clearTimeout(urlTimer); urlTimer = 0; // this entry already holds the design
+});
+const copyBtn = document.getElementById('copyLink');
+copyBtn.onclick = async () => {
+  writeURL();
+  const label = copyBtn.textContent;
+  try {
+    await navigator.clipboard.writeText(location.href);
+    copyBtn.textContent = imageEl ? 'Copied (no photo)' : 'Copied!';
+  } catch { prompt('Copy this link:', location.href); }
+  setTimeout(() => { copyBtn.textContent = label; }, 1500);
+};
+
 // autosave settings for this browser (image excluded)
 setInterval(() => { try { localStorage.setItem('wallart', JSON.stringify(S)); } catch {} }, 2000);
 // First visit: start from the Mountain landscape preset. Later visits: the autosaved design.
@@ -1276,6 +1349,9 @@ const START_PRESET = 'Mountain landscape';
 let saved = null;
 try { saved = JSON.parse(localStorage.getItem('wallart') || 'null'); } catch {}
 S = saved ? { ...S, ...withoutObsolete(saved) } : { ...structuredClone(DEFAULTS), ...structuredClone(PRESETS[START_PRESET]) };
+// A design in the URL (shared link, reload) wins over the autosaved one
+const fromURL = designFromHash(location.hash);
+if (fromURL) S = fromURL;
 // Opened from the gallery: show that design once
 try {
   const open = JSON.parse(localStorage.getItem('wallart-open') || 'null');
@@ -1284,12 +1360,13 @@ try {
 } catch {}
 // Phones: start without the scale figure so the art fills the small view
 // (the Human button brings it back)
-if (window.matchMedia('(max-width: 760px)').matches) S.human = false;
+if (!fromURL && window.matchMedia('(max-width: 760px)').matches) S.human = false;
 
 buildControls();
 try { Wasm = await loadManifold(); } catch (e) { console.warn('manifold-3d failed to load', e); }
 regenerate();
 frameCamera(true);
+history.replaceState(null, '', designHash(S));
 
 // Installable app: the service worker keeps the app and its libraries for offline use
 if ('serviceWorker' in navigator) {
