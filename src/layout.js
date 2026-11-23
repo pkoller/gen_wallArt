@@ -43,6 +43,7 @@ export const DEFAULTS = {
   dirTwist: 0,
   dirFreq: 1.2,
   reach: 1.25,          // apex lean as multiple of blade radius (>1 overhangs the neighbour)
+  bendy: false,         // lean as a bend (tip pulled, blade curves like rubber) instead of a straight slant
   // colour
   colorMode: 'height',
   colorCount: 3,
@@ -184,11 +185,23 @@ export function profile(s, t) {
 const OVERHANG_SLACK = 1.5;
 export const OVERHANG_WARN = 0.5;  // mm past 45 degrees (+ slack): may need supports
 export const OVERHANG_ERROR = 3;   // mm: will not print cleanly without supports
-export function maxFrontShift(s, h) {
+// Lean along the height: how far (fraction of L) the blade's middle has moved
+// at loft level t. Straight: t (a sheared blade). Bendy: the tip is pulled and
+// the blade bends like rubber: upright at the base, curving ever more towards
+// the tip (a cantilever pulled at its end, t^2 (3 - t) / 2).
+export function leanAt(s, t) {
+  return s.bendy ? (t * t * (3 - t)) / 2 : t;
+}
+// Longest lean L (mm) that keeps the front edge printable: at every level t the
+// edge moves out by leanAt(t) * L, minus what the tip cut pulls it in
+// (t * (1 - tipCut) * mFront, mFront = front-most footprint point), and that
+// must stay below the height there + slack (45 degrees).
+export function maxLean(s, h, mFront) {
   let best = Infinity;
+  const pull = (1 - s.tipCut) * mFront;
   for (let k = 1; k <= 40; k++) {
     const t = k / 40;
-    best = Math.min(best, (profile(s, t) * h + OVERHANG_SLACK) / t);
+    best = Math.min(best, (profile(s, t) * h + OVERHANG_SLACK + t * pull) / leanAt(s, t));
   }
   return best;
 }
@@ -200,7 +213,7 @@ export function loftPoint(s, p, t, bx, by) {
   const a = p.twist * t, c = Math.cos(a), sn = Math.sin(a);
   const [cx, cy] = p.lc || [0, 0];
   const dx = bx - cx, dy = by - cy;
-  return [cx + t * p.L + sc * (dx * c - dy * sn), cy + sc * (dx * sn + dy * c)];
+  return [cx + leanAt(s, t) * p.L + sc * (dx * c - dy * sn), cy + sc * (dx * sn + dy * c)];
 }
 // Corner k of the footprint carried up to loft level t, with the tip snap
 // (p.snap: per corner [dx, dy, dz] at the tip, lean frame) blended in along
@@ -229,8 +242,9 @@ export function bladeTopZ(s, q, X, Y) {
     const t = k / STEPS;
     const sc = 1 - t * (1 - s.tipCut);
     const [qcx, qcy] = q.lc || [0, 0];
-    if (sc < 1e-3) { if (Math.hypot(lx - qcx - t * q.L, ly - qcy) < 0.5) return zb + profile(s, t) * q.h; continue; }
-    const px = (lx - qcx - t * q.L) / sc, py = (ly - qcy) / sc;
+    const lean = leanAt(s, t) * q.L;
+    if (sc < 1e-3) { if (Math.hypot(lx - qcx - lean, ly - qcy) < 0.5) return zb + profile(s, t) * q.h; continue; }
+    const px = (lx - qcx - lean) / sc, py = (ly - qcy) / sc;
     const a = -q.twist * t, c2 = Math.cos(a), s2 = Math.sin(a);
     if (pointInPolygon(qcx + px * c2 - py * s2, qcy + px * s2 + py * c2, foot)) return zb + profile(s, t) * q.h;
   }
@@ -469,14 +483,14 @@ export function buildLayout(s, image) {
       }
       // The front edge may overhang at up to 45 degrees, with 1.5 mm of slack
       // (a printer bridges that), so hollow sides that rise slowly at first
-      // still allow a fair lean. maxFrontShift checks every level of the edge.
+      // still allow a fair lean. maxLean checks every level of the edge.
       // a free edge blade keeps the lean of the whole piece: use the untrimmed footprint
       const mFrontTip = p.freeBlade
         ? Math.max(...bladeFootprint(s, { ...p, cut: undefined, snapClip: undefined, foot: undefined }).map(([fx]) => fx))
         : mFront;
-      p.L = Math.max(0, Math.min(p.Lwant, mFrontTip * (1 - cTop) + maxFrontShift(s, h)));
+      p.L = Math.max(0, Math.min(p.Lwant, maxLean(s, h, mFrontTip)));
       // ...which may overhang its trimmed base more than 45 degrees: those need supports
-      if (p.freeBlade) p.overhangsBase = p.L > mFront * (1 - cTop) + maxFrontShift(s, h) + 0.01;
+      if (p.freeBlade) p.overhangsBase = p.L > maxLean(s, h, mFront) + 0.01;
       // with an edge cut, no part of a blade may reach over the cut line
       if (rel && !s.edgeBladesFree) { p.rel = rel; fitInsideCut(s, p); }
       pieces.push(p);

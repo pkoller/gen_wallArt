@@ -107,6 +107,7 @@ const SECTIONS = [
     { k: 'dirCenterX', t: 'range', label: 'Centre X', min: -1, max: 1, step: 0.01, show: () => LEAN_CENTRED.includes(S.dirPattern) },
     { k: 'dirCenterY', t: 'range', label: 'Centre Y', min: -1, max: 1, step: 0.01, show: () => LEAN_CENTRED.includes(S.dirPattern) },
     { k: 'reach', t: 'range', label: 'Lean / reach', min: 0, max: 1.6, step: 0.01 },
+    { k: 'bendy', t: 'check', label: 'Bendy (tip pulled, blade bends)', show: () => S.reach > 0 },
   ]],
   ['Colour', [
     { k: 'colorMode', t: 'select', label: 'Mode', options: opts(COLOR_MODES) },
