@@ -8,6 +8,10 @@ import { pieceBase } from './layout.js';
 
 const MARGIN = 6;     // mm from the plate edge
 const SEAM = 0.15;    // gap on each side of a tile seam
+// Bow-tie fit: pockets are 0.15 mm larger than the bow-tie outline, keys are
+// KEY_FIT smaller than the pockets on each side. 0.05 mm snaps in firmly
+// (tested on 25 mm pieces; 0.1 mm and more wobble and fall out).
+const POCKET_GROW = 0.15, KEY_FIT = 0.05;
 
 // The grid cell a piece sits in (pitch size, so neighbouring cells touch),
 // panel mm, grown by `grow` mm.
@@ -78,7 +82,7 @@ function placeKeyhole(s, tiles, connectors, cut) {
     }
   }
   for (const t of tiles) for (const sc of t.screws) obstacles.push([sc.x, sc.y, s.screwDiameter + 0.3, null]);
-  const bt = bowtie(s, 0.15)[2][0];
+  const bt = bowtie(s, POCKET_GROW)[2][0];
   for (const c of connectors) obstacles.push([c.x, c.y, bt + 0.5, null]);
   const zone = cut ? insetConvex(cut, 2) : null;
   const cells = tiles.map((t) => t.pieces.map((p) => cellPolygon(s, p)));
@@ -422,7 +426,7 @@ export function tileHoles(W, s, plan, tile, section) {
         [sc.x + ux * len + uy * hw, sc.y + uy * len - ux * hw], [sc.x + ux * len - uy * hw, sc.y + uy * len + ux * hw],
       ]], 'Positive')));
     }
-    for (const c of tile.pockets) keepOut.push(k(new W.CrossSection([place(bowtie(s, 0.15 + rim), c.x, c.y, c.ang)], 'Positive')));
+    for (const c of tile.pockets) keepOut.push(k(new W.CrossSection([place(bowtie(s, POCKET_GROW + rim), c.x, c.y, c.ang)], 'Positive')));
     const kh = plan.keyhole;
     if (kh && kh.tile === tile.n) keepOut.push(k(new W.CrossSection([stadium(kh.x, kh.y, kh.y + KEYHOLE.LEN, KEYHOLE.HEAD_R + rim)], 'Positive')));
     for (const ko of keepOut) holes = k(holes.subtract(ko));
@@ -484,7 +488,7 @@ export function tileSolid(W, s, plan, tile, section, holes = undefined) {
     }
     const pocketDepth = Math.min(2, T / 2);
     for (const c of tile.pockets) {
-      const cs = k(new W.CrossSection([place(bowtie(s, 0.15), c.x, c.y, c.ang)], 'Positive'));
+      const cs = k(new W.CrossSection([place(bowtie(s, POCKET_GROW), c.x, c.y, c.ang)], 'Positive'));
       cuts.push(k(cs.extrude(pocketDepth + 0.05).translate([0, 0, -0.05])));
     }
     // tile number on the back (wall side), readable from behind
@@ -496,12 +500,12 @@ export function tileSolid(W, s, plan, tile, section, holes = undefined) {
   } finally { k.free(); }
 }
 
-// One bow-tie key (prints flat), slightly smaller than its pockets.
+// One bow-tie key (prints flat), KEY_FIT smaller than its pockets on each side.
 export function connectorSolid(W, s) {
   const k = scope();
   try {
     const h = Math.min(2, s.tileThickness / 2) - 0.2; // sits flush (slightly below) in the back pockets
-    const cs = k(new W.CrossSection([bowtie(s, -0.1)], 'Positive'));
+    const cs = k(new W.CrossSection([bowtie(s, POCKET_GROW - KEY_FIT)], 'Positive'));
     return fromManifold(k(cs.extrude(h)));
   } finally { k.free(); }
 }
