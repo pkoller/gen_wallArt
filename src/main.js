@@ -444,13 +444,62 @@ function refreshVisibility() {
 
 function loadImageFile(file) {
   const fr = new FileReader();
-  fr.onload = () => setImage(fr.result);
+  fr.onload = () => setImage(fr.result, true);
   fr.readAsDataURL(file);
 }
-function setImage(url) {
+// takeColours: a newly loaded picture also sets the palette (its main colours,
+// dark -> light; moved onto the picked filament makers). Not when a saved
+// design brings its picture along: its palette is already chosen.
+function setImage(url, takeColours = false) {
   const img = new Image();
-  img.onload = () => { imageEl = img; imageDataURL = url; schedule(); };
+  img.onload = () => {
+    imageEl = img; imageDataURL = url;
+    if (takeColours) {
+      const n = Math.max(1, S.colorCount);
+      const cols = imageColours(img, n);
+      if (cols.length) {
+        S.palette = fitBrands([...cols, ...S.palette.slice(cols.length)]);
+        syncControls();
+      }
+    }
+    schedule();
+  };
   img.src = url;
+}
+
+// The n main colours of a picture: k-means on a small copy, dark -> light.
+function imageColours(img, n) {
+  const W = 80, H = Math.max(1, Math.round(80 * img.height / img.width));
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0, W, H);
+  const d = ctx.getImageData(0, 0, W, H).data, px = [];
+  for (let k = 0; k < d.length; k += 4) if (d[k + 3] >= 128) px.push([d[k], d[k + 1], d[k + 2]]);
+  if (!px.length) return [];
+  const dist = (a, b) => (a[0] - b[0]) ** 2 * 0.3 + (a[1] - b[1]) ** 2 * 0.59 + (a[2] - b[2]) ** 2 * 0.11;
+  // start: the darkest pixel, then each time the pixel farthest from the chosen ones
+  const lum = (p) => 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
+  const centres = [px.reduce((a, b) => (lum(b) < lum(a) ? b : a)).slice()];
+  const near = px.map((p) => dist(p, centres[0]));
+  while (centres.length < n) {
+    let fi = 0;
+    for (let k = 1; k < px.length; k++) if (near[k] > near[fi]) fi = k;
+    if (near[fi] < 1) break; // fewer distinct colours than asked
+    centres.push(px[fi].slice());
+    px.forEach((p, k) => { near[k] = Math.min(near[k], dist(p, centres[centres.length - 1])); });
+  }
+  for (let it = 0; it < 12; it++) {
+    const sum = centres.map(() => [0, 0, 0, 0]);
+    for (const p of px) {
+      let b = 0, bd = Infinity;
+      centres.forEach((c, k) => { const dd = dist(p, c); if (dd < bd) { bd = dd; b = k; } });
+      const s = sum[b]; s[0] += p[0]; s[1] += p[1]; s[2] += p[2]; s[3]++;
+    }
+    sum.forEach((s, k) => { if (s[3]) centres[k] = [s[0] / s[3], s[1] / s[3], s[2] / s[3]]; });
+  }
+  const hex = (c) => '#' + c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+  return centres.sort((a, b) => lum(a) - lum(b)).map(hex);
 }
 
 // ---------- three.js ----------
