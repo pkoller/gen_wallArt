@@ -34,8 +34,22 @@ h2 .dice-mini:hover { opacity: 1; filter: none; transform: rotate(-12deg); }
 .row .name { color: #444; }
 .row select, .row input[type=file], .row .palette, .row .seed, .row .filaments { grid-column: 2 / 4; }
 .filaments { display: flex; flex-direction: column; gap: 4px; }
-.filaments select { width: 100%; }
-.filaments select[hidden] { display: none; }
+.fpick { position: relative; }
+.fpick[hidden] { display: none; }
+.fpick-btn { width: 100%; display: flex; align-items: center; gap: 8px; text-align: left; padding: 4px 8px; }
+.fpick-btn span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fpick-btn::after { content: '▾'; color: #777; }
+.fpick i, .fpick-list i { width: 16px; height: 16px; flex: none; border-radius: 4px; border: 1px solid rgba(0, 0, 0, 0.2); display: inline-block; }
+.fpick-pop { display: none; }
+.fpick.open .fpick-pop { display: flex; flex-direction: column; position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 2px);
+  background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18); padding: 6px; gap: 6px; }
+.fpick-find { width: 100%; box-sizing: border-box; }
+.fpick-list { max-height: 300px; overflow-y: auto; }
+.fpick-group[hidden], .fpick-list button[hidden] { display: none; }
+.fpick-group b { display: block; font-size: 11px; color: #666; padding: 6px 4px 2px; position: sticky; top: 0; background: #fff; }
+.fpick-list button { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; padding: 4px; border-radius: 5px; text-align: left; font-size: 12px; cursor: pointer; }
+.fpick-list button:hover, .fpick-list button:focus-visible { background: #eef0ec; }
+.fpick-list button.sel { background: #e2e7df; font-weight: 600; }
 .row .brands { grid-column: 2 / 4; display: flex; flex-direction: column; gap: 4px; }
 .brands select { width: 100%; }
 .brand-ticks { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; }

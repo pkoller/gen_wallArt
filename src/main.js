@@ -329,15 +329,7 @@ function buildControls() {
         // one drop-down per colour: pick a filament you own, or keep a custom colour
         input = document.createElement('div');
         input.className = 'filaments';
-        for (let i = 0; i < 6; i++) {
-          const sel = document.createElement('select');
-          sel.onchange = () => {
-            if (!sel.value) return;
-            S.palette[i] = sel.value;
-            syncControls(); schedule();
-          };
-          input.appendChild(sel);
-        }
+        for (let i = 0; i < 6; i++) input.appendChild(filamentPicker(i));
       } else if (c.t === 'brands') {
         // one maker, or several (Mix: tick the makers to combine)
         input = document.createElement('div');
@@ -429,7 +421,7 @@ function syncControls() {
       ci.disabled = S.brands.length > 0;
       ci.title = ci.disabled ? 'Pick the filament below (or set Filament maker to RGB for any colour)' : '';
     });
-    else if (c.t === 'filaments') { fillFilamentOptions(input); [...input.children].forEach((sel, i) => { sel.value = filamentFor(S.palette[i])?.hex || ''; }); }
+    else if (c.t === 'filaments') syncFilaments();
     else if (c.t === 'brands') {
       const [sel, ticks] = input.children;
       if (S.brands.length > 1) brandMix = true;
@@ -627,6 +619,7 @@ function addPieces() {
     g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
     g.computeVertexNormals();
     const mesh = new THREE.Mesh(g, pieceMaterial(S.palette[c]));
+    mesh.userData.colour = c;
     mesh.castShadow = true; mesh.receiveShadow = true;
     if (mesh.material.transparent) mesh.renderOrder = 1;
     group.add(mesh);
@@ -688,32 +681,95 @@ function setBrands(ids) {
 function fitBrands(palette) {
   return S.brands?.length ? snapPalette(palette, S.brands) : palette;
 }
-// Filament drop-downs: own shelf, then each picked maker's colours by line
-let filamentOptionsKey = null;
-function fillFilamentOptions(box) {
-  const key = S.brands.join(',');
-  if (key === filamentOptionsKey && box.children[0]?.options.length) return;
-  filamentOptionsKey = key;
+// Filament pickers: one per colour, a button with a swatch that opens a
+// searchable list of swatches (own shelf, then each picked maker by line).
+// A native <select> cannot show colours on every system.
+const escHTML = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+function filamentGroups() {
+  const groups = [['My filaments', FILAMENTS.map((f) => ({ f, label: f.name }))]];
   const many = S.brands.length > 1;
-  const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-  [...box.children].forEach((sel, i) => {
-    let html = `<option value="">Colour ${i + 1}: custom</option>`;
-    html += `<optgroup label="My filaments">${FILAMENTS.map((f) => `<option value="${f.hex}">Colour ${i + 1}: ${esc(f.name)}</option>`).join('')}</optgroup>`;
-    for (const id of S.brands) {
-      const lines = new Map();
-      for (const f of brandFilaments(id)) { if (!lines.has(f.line)) lines.set(f.line, []); lines.get(f.line).push(f); }
-      for (const [line, list] of lines) {
-        html += `<optgroup label="${esc(BRANDS[id].name)} · ${esc(line)}">` + list.map((f) =>
-          `<option value="${f.hex}">Colour ${i + 1}: ${esc(many ? f.name : `${f.line} ${f.colour}`)}</option>`).join('') + '</optgroup>';
-      }
-    }
-    sel.innerHTML = html;
-  });
+  for (const id of S.brands) {
+    const lines = new Map();
+    for (const f of brandFilaments(id)) { if (!lines.has(f.line)) lines.set(f.line, []); lines.get(f.line).push({ f, label: many ? `${BRANDS[id].name} ${f.colour}` : f.colour }); }
+    for (const [line, list] of lines) groups.push([`${BRANDS[id].name} · ${line}`, list]);
+  }
+  return groups;
+}
+// Hovering a swatch shows it on the pieces right away: only the material of
+// that colour's mesh is swapped (no rebuild); leaving the list puts it back.
+let hoverPreview = null; // { mesh, original }
+function previewColour(i, hex) {
+  const mesh = group.children.find((m) => m.userData.colour === i);
+  if (!mesh) return;
+  if (!hoverPreview || hoverPreview.mesh !== mesh) { endPreview(); hoverPreview = { mesh, original: mesh.material }; }
+  if (mesh.material !== hoverPreview.original) mesh.material.dispose();
+  mesh.material = pieceMaterial(hex);
+  mesh.renderOrder = mesh.material.transparent ? 1 : 0;
+}
+function endPreview() {
+  if (!hoverPreview) return;
+  const { mesh, original } = hoverPreview;
+  if (mesh.material !== original) { mesh.material.dispose(); mesh.material = original; mesh.renderOrder = original.transparent ? 1 : 0; }
+  hoverPreview = null;
 }
 
-// Keep the filament drop-downs in step with the colour pickers
+let openPicker = null;
+function closePicker() {
+  endPreview();
+  if (!openPicker) return;
+  openPicker.classList.remove('open');
+  openPicker.querySelector('.fpick-pop').innerHTML = '';
+  openPicker = null;
+}
+document.addEventListener('pointerdown', (e) => { if (openPicker && !openPicker.contains(e.target)) closePicker(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && openPicker) { const b = openPicker.querySelector('.fpick-btn'); closePicker(); b.focus(); } });
+function filamentPicker(i) {
+  const el = document.createElement('div');
+  el.className = 'fpick';
+  el.innerHTML = '<button type="button" class="fpick-btn" aria-haspopup="listbox"><i></i><span></span></button><div class="fpick-pop"></div>';
+  const btn = el.querySelector('.fpick-btn'), pop = el.querySelector('.fpick-pop');
+  btn.onclick = () => {
+    if (openPicker === el) { closePicker(); return; }
+    closePicker();
+    openPicker = el;
+    el.classList.add('open');
+    const cur = String(S.palette[i]).toLowerCase();
+    pop.innerHTML = '<input type="search" class="fpick-find" placeholder="Search colours…" aria-label="Search colours" /><div class="fpick-list" role="listbox"></div>';
+    const list = pop.querySelector('.fpick-list');
+    list.innerHTML = filamentGroups().map(([title, items]) => `<div class="fpick-group"><b>${escHTML(title)}</b>` +
+      items.map(({ f, label }) => `<button type="button" role="option" data-hex="${f.hex}" data-find="${escHTML((title + ' ' + label).toLowerCase())}"${f.hex === cur ? ' aria-selected="true" class="sel"' : ''}><i style="background:${swatchBg(f.hex)}"></i>${escHTML(label)}</button>`).join('') + '</div>').join('');
+    list.onpointerover = (e) => { const b = e.target.closest('button[data-hex]'); if (b) previewColour(i, b.dataset.hex); };
+    list.onpointerleave = () => endPreview();
+    list.onfocusin = (e) => { const b = e.target.closest('button[data-hex]'); if (b) previewColour(i, b.dataset.hex); };
+    list.onclick = (e) => {
+      const b = e.target.closest('button[data-hex]'); if (!b) return;
+      S.palette[i] = b.dataset.hex;
+      closePicker(); syncControls(); schedule(); btn.focus();
+    };
+    const find = pop.querySelector('.fpick-find');
+    find.oninput = () => {
+      const q = find.value.trim().toLowerCase();
+      for (const g of list.children) {
+        let any = false;
+        for (const b of g.querySelectorAll('button')) { const hit = !q || b.dataset.find.includes(q); b.hidden = !hit; any ||= hit; }
+        g.hidden = !any;
+      }
+    };
+    find.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); list.querySelector('button:not([hidden])')?.click(); } };
+    list.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
+    find.focus();
+  };
+  return el;
+}
+
+// Keep the filament pickers in step with the palette
 function syncFilaments() {
-  document.querySelectorAll('.filaments select').forEach((sel, i) => { sel.value = filamentFor(S.palette[i])?.hex || ''; });
+  document.querySelectorAll('.filaments .fpick').forEach((el, i) => {
+    const hex = S.palette[i], f = filamentFor(hex);
+    el.querySelector('.fpick-btn i').style.background = swatchBg(hex);
+    el.querySelector('.fpick-btn span').textContent = `Colour ${i + 1}: ${f ? f.name : `custom ${hex}`}`;
+    el.querySelector('.fpick-btn').title = f ? f.name : hex;
+  });
 }
 
 function finishScene() {
