@@ -77,6 +77,12 @@ export function pieceParts(s, p) {
     const apex = verts.length;
     verts.push([...apexPoint(p, s), zb + p.h]);
     for (let k = 0; k < n; k++) tris.push([prev + k, prev + ((k + 1) % n), apex]);
+  } else if (p.snap) {
+    // a snapped top is no longer flat: fan it from its middle, so it folds evenly
+    const mid = verts.length;
+    const top = verts.slice(prev, prev + n);
+    verts.push([0, 1, 2].map((i) => top.reduce((a, v) => a + v[i], 0) / n));
+    for (let k = 0; k < n; k++) tris.push([prev + k, prev + ((k + 1) % n), mid]);
   } else {
     for (const [a, b, c] of triangulate(foot)) tris.push([prev + a, prev + b, prev + c]); // flat top
   }
