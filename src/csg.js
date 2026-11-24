@@ -18,12 +18,13 @@ export function mountDims(s) {
   // ring-shaped moat in the tile, so the fingers start deep inside the tile and
   // are long enough to bend: a short solid split pin could hardly bend at all,
   // clicked on very hard and broke.
-  const PIN_R = 2.4, PIN_H = 3.2, BARB = 0.25;
+  // 6 mm across (4.8 mm fingers broke too easily); fit 0.1 clicked best in test prints
+  const PIN_R = 3.0, PIN_H = 3.2, BARB = 0.25;
   const barbZ = PIN_H - 0.9;                     // widest point of the barb above the tile
   const d = {
     PIN_R, PIN_H, BARB, barbZ,
     SLOT: 1.0,                                 // two crossing slots: four fingers
-    PIN_IN: 1.2,                               // the sleeve's inner radius (fingers 1.2 mm thick)
+    PIN_IN: 1.7,                               // the sleeve's inner radius (fingers 1.3 mm thick)
     MOAT_R: PIN_R + 0.6,                       // the moat around the pin, into the tile
     PIN_CH: 0.4,                               // 45 degree chamfer around the pin root, on the moat floor
     MOUTH: 0.4,                                // lead-in chamfer at the socket mouth
