@@ -2,7 +2,7 @@
 // Each tile follows the outline of the grid cells it carries, has countersunk
 // screw holes, a click pin under every piece, and bow-tie pockets on the back
 // that join it to its neighbours with printed bow-tie keys.
-import { mountDims, mountPoint, textSection, scope, fromManifold } from './csg.js';
+import { mountDims, mountPoint, textSection, textWidth, scope, fromManifold } from './csg.js';
 import { pointInPolygon, insetConvex, edgeDistance, polygonArea } from './shapes.js';
 import { pieceBase } from './layout.js';
 
@@ -406,6 +406,56 @@ function tileHost(tile) {
   return (whole.length ? whole : tile.pieces).reduce((a, p) => (Math.hypot(p.x - tile.cx, p.y - tile.cy) < Math.hypot(a.x - tile.cx, a.y - tile.cy) ? p : a));
 }
 
+// Where piece p's number goes on the tile's front face (under the piece, so you
+// can see which piece clicks onto which pin): { h, x, y, w } in panel mm (text
+// centre), or null when it does not fit. Next to the pin (below it first, the
+// key pin is above), clear of moats, key pins, screws, the keyhole and the
+// tile's edge. polys: the tile outline's polygons.
+function tileLabel(s, plan, tile, p, polys) {
+  const d = mountDims(s);
+  const mp = mountPoint(s, p);
+  const cx0 = p.x + mp.x, cy0 = p.y + mp.y;
+  const cell = cellPolygon(s, p);
+  const n = String(p.n).length;
+  const kh = plan.keyhole && plan.keyhole.tile === tile.n ? plan.keyhole : null;
+  const avoid = []; // [x, y, clearance]
+  for (const q of tile.pieces) {
+    const m = mountPoint(s, q);
+    if (!m.socket) continue;
+    avoid.push([q.x + m.x, q.y + m.y, d.MOAT_R + 0.6]);
+    if (m.key) avoid.push([q.x + m.x, q.y + m.y + d.keyY, d.KEY_R + 0.6]);
+  }
+  for (const sc of tile.screws) avoid.push([sc.x, sc.y, s.screwDiameter + 0.3 + 0.8]);
+  const inside = (x, y) => polys.some((poly) => pointInPolygon(x, y, poly)) && polys.every((poly) => edgeDistance(x, y, poly) >= 0.8);
+  const fits = (x, y, w, h) => {
+    const corners = [[x - w / 2, y - h / 2], [x + w / 2, y - h / 2], [x + w / 2, y + h / 2], [x - w / 2, y + h / 2]];
+    if (!corners.every(([a, b]) => pointInPolygon(a, b, cell) && edgeDistance(a, b, cell) >= 0.8 && inside(a, b))) return false;
+    const rectDist = (px, py) => Math.hypot(Math.max(0, Math.abs(px - x) - w / 2), Math.max(0, Math.abs(py - y) - h / 2));
+    if (avoid.some(([ax, ay, r]) => rectDist(ax, ay) < r)) return false;
+    if (kh) { // the keyhole: a stadium around x = kh.x, y = kh.y .. kh.y + LEN
+      const dy = Math.max(0, kh.y - (y + h / 2), (y - h / 2) - (kh.y + KEYHOLE.LEN));
+      if (Math.hypot(Math.max(0, Math.abs(kh.x - x) - w / 2), dy) < KEYHOLE.HEAD_R + 0.8) return false;
+    }
+    return true;
+  };
+  const off = mp.socket ? d.MOAT_R + 0.8 : 0;
+  for (let h = Math.min(6, s.cell * 0.2); h >= 2.5; h -= 0.25) {
+    const w = textWidth(n, h);
+    const spots = mp.socket
+      ? [[cx0, cy0 - off - h / 2], [cx0 - off - w / 2, cy0], [cx0 + off + w / 2, cy0], [cx0, cy0 + off + h / 2 + (mp.key ? d.keyY : 0)]]
+      : [[cx0, cy0]];
+    for (const [x, y] of spots) if (fits(x, y, w, h)) return { h, x, y, w };
+  }
+  return null;
+}
+
+// Piece numbers on the tile's front face, one per piece (tileLabel), or [].
+export function tileLabels(s, plan, tile, section) {
+  if (!s.backNumbers) return [];
+  const polys = section.toPolygons().map((loop) => loop.map((q) => (Array.isArray(q) ? q : [q.x, q.y])));
+  return tile.pieces.map((p) => ({ p, at: tileLabel(s, plan, tile, p, polys) })).filter((l) => l.at);
+}
+
 // Lightweight tiles: a window through the tile under each piece, leaving a rim
 // around the piece, a hub for its click pin and three spokes (one through the
 // key pin). Screws, connectors, glued pieces and the tile number stay solid.
@@ -476,6 +526,11 @@ export function tileHoles(W, s, plan, tile, section) {
       ]], 'Positive')));
     }
     for (const c of tile.pockets) keepOut.push(k(new W.CrossSection([place(bowtie(s, POCKET_GROW + rim), c.x, c.y, c.ang)], 'Positive')));
+    // the piece numbers on the front stay on solid material
+    for (const { at } of tileLabels(s, plan, tile, section)) {
+      const m = 1.2;
+      keepOut.push(k(W.CrossSection.square([at.w + 2 * m, at.h + 2 * m], true).translate([at.x, at.y])));
+    }
     const kh = plan.keyhole;
     if (kh && kh.tile === tile.n) keepOut.push(k(new W.CrossSection([stadium(kh.x, kh.y, kh.y + KEYHOLE.LEN, KEYHOLE.HEAD_R + rim)], 'Positive')));
     for (const ko of keepOut) holes = k(holes.subtract(ko));
@@ -567,6 +622,11 @@ export function tileSolid(W, s, plan, tile, section, holes = undefined) {
     const host = tileHost(tile);
     const th = Math.min(10, s.cell * 0.28);
     cuts.push(k(k(textSection(W, String(tile.n), th, true)).extrude(0.65).translate([host.x, host.y, -0.05])));
+    // piece numbers on the front, next to each pin, readable from the front
+    const nd = Math.min(s.numberDepth, T / 4);
+    for (const { p, at } of tileLabels(s, plan, tile, section)) {
+      cuts.push(k(k(textSection(W, String(p.n), at.h, false)).extrude(nd + 0.05).translate([at.x, at.y, T - nd])));
+    }
     if (cuts.length) man = k(man.subtract(k(W.Manifold.union(cuts))));
     return { mesh: fromManifold(man), volume: man.getProperties().volume };
   } finally { k.free(); }
