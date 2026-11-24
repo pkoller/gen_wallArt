@@ -37,7 +37,7 @@ export function mountDims(s) {
     MOAT_R: PIN_R + 1.0 + 0.5,                 // the moat around the pin, into the tile (room for the fillet)
     MOUTH: 0.4,                                // lead-in chamfer at the socket mouth
     SOCK_R: PIN_R + c * 0.5,                   // socket bore (half the fit clearance: a full one let pieces wobble)
-    SOCK_D: PIN_H + 0.4,                       // socket depth into the piece
+    SOCK_D: PIN_H + 0.6,                       // socket depth into the piece (its ceiling prints as a bridge and sags: room for that)
     GROOVE_R: PIN_R + BARB + c * 0.25 - PRELOAD, // undercut the barb snaps into (the fingers stay pressed: downforce, no wobble)
     // the groove: straight from the barb's widest point up (G0..G1); below it a 45
     // degree cone that matches the barb's lower flank, so the piece sits snug (no
@@ -236,6 +236,8 @@ export function pieceSolid(W, s, p) {
         cuts.push(at(k(W.Manifold.cylinder(d.SOCK_D + 0.05, d.SOCK_R, d.SOCK_R, 40)), -0.05));
         cuts.push(at(k(W.Manifold.cylinder(d.G1 - d.G0, d.GROOVE_R, d.GROOVE_R, 40)), d.G0));
         const cone = d.GROOVE_R - d.SOCK_R;
+        // the groove's top: a 45 degree cone instead of a flat ring, so it prints without sagging
+        cuts.push(at(k(W.Manifold.cylinder(cone + 0.001, d.GROOVE_R, d.SOCK_R, 40)), d.G1 - 0.001));
         cuts.push(at(k(W.Manifold.cylinder(cone + 0.001, d.SOCK_R, d.GROOVE_R, 40)), d.G0 - cone));
         // the socket mouth: a small lead-in that guides the pin in
         const ch = d.MOUTH;
