@@ -35,6 +35,7 @@ const PALETTES = {
 };
 
 const PRESETS = {
+  'Autumn circles': { width: 650, height: 350, cell: 25, gap: 0.5, edgeCut: 5, edgeBladesFree: true, base: 4, minHeight: 17, maxHeight: 45, heightFreq: 1.25, spiralArms: 8, heightInvert: true, centerX: 0.39, dirCenterX: 0.39, tipCut: 0.21, smoothTops: true, concavity: 1, reach: 1, bendy: true, colorFreq: 2.5, palette: ['#4d3324', '#b15533', '#ff9016', '#ff9016', '#e4bd68', '#68724d'], brands: ['bambu'], seed: 42, tileThickness: 3, tileColor: '#a6a9aa', boardThickness: 6, boardMargin: 30, wood: 'pine' },
   'Mountain landscape': { width: 650, height: 350, grid: 'hex', cell: 25, gap: 0.5, minHeight: 7, maxHeight: 38, heightPattern: 'noise', heightFreq: 1.25, heightInvert: true, centerX: -0.95, tipCut: 0.04, concavity: 0.7, dirPattern: 'downhill', reach: 1.1, colorCount: 4, colorFreq: 2.5, palette: ['#203a35', '#527166', '#a4b39b', '#eee9d9', '#171717', '#ffffff'], seed: 42, tileThickness: 3, tileColor: '#ababab', board: true, boardThickness: 6, boardMargin: 30, wood: 'pine' },
   'Monochrome flower': { shape: 'oval', width: 450, grid: 'floret', cell: 25, gap: 0.4, edgeCut: 40, edgeBladesFree: true, minHeight: 10, maxHeight: 41, heightFreq: 0.9, heightPhase: 0.92, heightAngle: 214, tipCut: 0.06, concavity: -0.35, twistFreq: 2.1, dirPattern: 'radial', dirFreq: 1, reach: 1.11, colorMode: 'rings', colorCount: 6, colorFreq: 1.8, colorAngle: 228, palette: ['#a8a8a8', '#ffffff', '#707070', '#111111', '#dcdcdc', '#3a3a3a'], seed: 22971, tileThickness: 2.5, tileColor: '#b0b0b0', screws: 4, connectors: 1, lightweight: false, rimWidth: 3.5, spokeWidth: 3.5, boardThickness: 6, boardMargin: 20, wood: 'black', material: 'petg' },
   'Square ring': { width: 640, height: 640, grid: 'square', cell: 35, gap: 0.5, minHeight: 4, maxHeight: 30, heightFreq: 1.05, heightPhase: 0.49, heightAngle: 182, bladeSize: 0.99, tipCut: 0.95, twistPattern: 'noise', twistFreq: 2.1, dirPattern: 'radial', dirTwist: -1.85, dirFreq: 1.3, reach: 0.88, colorFreq: 3.4, colorAngle: 159, palette: ['#2b1b3d', '#7a2e4f', '#d1495b', '#ed7f4f', '#f6c06b', '#fbe7c6'], seed: 22971, tileThickness: 2.9, tileColor: '#bfbbbb', screws: 4, rimWidth: 3.5, spokeWidth: 3.5, boardThickness: 6, boardMargin: 20, wood: 'black' },
@@ -1321,7 +1322,7 @@ function forgetImage() {
 }
 document.getElementById('randomize').onclick = () => {
   forgetImage();
-  const start = { ...structuredClone(DEFAULTS), ...structuredClone(PRESETS[START_PRESET]), ...keptValues() };
+  const start = { ...structuredClone(DEFAULTS), ...structuredClone(PRESETS[RANDOM_BASE]), ...keptValues() };
   S = { ...start, ...randomLook(start, PALETTES), brands: [...(S.brands || [])] };
   S.palette = fitBrands(S.palette);
   if (S.mount && S.clickMount) Object.assign(S, fitSockets(S));
@@ -1508,8 +1509,9 @@ copyBtn.onclick = async () => {
 
 // autosave settings for this browser (image excluded)
 setInterval(() => { try { localStorage.setItem('wallart', JSON.stringify(S)); } catch {} }, 2000);
-// First visit: start from the Mountain landscape preset. Later visits: the autosaved design.
-const START_PRESET = 'Mountain landscape';
+// First visit: start from the Autumn circles preset. Later visits: the autosaved design.
+const START_PRESET = 'Autumn circles';
+const RANDOM_BASE = 'Mountain landscape'; // what Randomize starts from
 let saved = null;
 try { saved = JSON.parse(localStorage.getItem('wallart') || 'null'); } catch {}
 S = saved ? { ...S, ...withoutObsolete(saved) } : { ...structuredClone(DEFAULTS), ...structuredClone(PRESETS[START_PRESET]) };
