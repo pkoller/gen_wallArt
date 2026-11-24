@@ -1,4 +1,5 @@
-// Filament colours of seven makers, PLA only. Generated, do not edit by hand.
+// Filament colours of seven makers, PLA only. Generated, do not edit by hand
+// (except the hand-picked "D und R" shelf at the end).
 // Bambu Lab: the official colour list in Bambu Studio
 //   (resources/profiles/BBL/filament/filaments_color_codes.json).
 // The others: the Open Filament Database (github.com/OpenFilamentCollective/open-filament-database).
@@ -680,5 +681,16 @@ export const BRANDS = {
     ["PLA Pro","Red","#ff4747","glossy"],
     ["PLA Pro","White","#fafafa","glossy"],
     ["PLA Pro","Yellow","#ffea4d","glossy"],
+  ] },
+  // Hand-picked shelf (not generated): Bambu Lab filaments, hex from Bambu
+  // Studio's colour list. Same hex as in the Bambu Lab list on purpose: the same spool.
+  dur: { name: 'D und R', colours: [
+    ["Bambu Lab PLA Wood","Clay Brown","#995f11","matte"],
+    ["Bambu Lab PLA Wood","Black Walnut","#4f3f24","matte"],
+    ["Bambu Lab PLA Basic","Cocoa Brown","#6f5034","glossy"],
+    ["Bambu Lab PLA Basic","Brown","#9d432c","glossy"],
+    ["Bambu Lab PLA Basic","Bronze","#847d48","glossy"],
+    ["Bambu Lab PLA Matte","Latte Brown","#d3b7a7","matte"],
+    ["Bambu Lab PETG Basic","Dark Brown","#4f2c1d","glossy"],
   ] },
 };
