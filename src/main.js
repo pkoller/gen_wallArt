@@ -137,7 +137,7 @@ const SECTIONS = [
     { k: 'clickMount', t: 'check', label: 'Click pins', show: () => S.mount },
     { k: 'keyhole', t: 'check', label: 'Keyhole for a nail (top centre)', show: () => S.mount },
     { k: 'connectors', t: 'select', label: 'Tile connectors', options: [[0, 'None'], [1, '1 per seam'], [2, '2 per seam'], [3, '3 per seam']], num: true, show: () => S.mount },
-    { k: 'fitClearance', t: 'range', label: 'Fit clearance (mm)', min: 0.05, max: 0.5, step: 0.05, show: () => S.mount && S.clickMount },
+    { k: 'fitClearance', t: 'range', label: 'Fit clearance (mm)', min: 0, max: 0.5, step: 0.05, show: () => S.mount && S.clickMount },
   ]],
   ['Scale figure (preview)', [
     { k: 'human', t: 'check', label: 'Show person' },

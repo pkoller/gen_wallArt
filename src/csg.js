@@ -18,7 +18,7 @@ export function mountDims(s) {
   // ring-shaped moat in the tile, so the fingers start deep inside the tile and
   // are long enough to bend: a short solid split pin could hardly bend at all,
   // clicked on very hard and broke.
-  // 6 mm across (4.8 mm fingers broke too easily); fit 0.1 clicked best in test prints
+  // 6 mm across (4.8 mm fingers broke too easily); fit 0.05 clicked best in test prints
   const PIN_R = 3.0, PIN_H = 3.2, BARB = 0.25;
   const barbZ = PIN_H - 0.9;                     // widest point of the barb above the tile
   const d = {
