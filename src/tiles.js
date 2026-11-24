@@ -77,7 +77,7 @@ function placeKeyhole(s, tiles, connectors, cut) {
   for (const p of pieces) {
     const mp = mountPoint(s, p);
     if (mp.socket && !p.screwAtPin) {
-      obstacles.push([p.x + mp.x, p.y + mp.y, d.PIN_R + d.BARB, p]);
+      obstacles.push([p.x + mp.x, p.y + mp.y, d.MOAT_R, p]);
       if (mp.key && d.hasKey) obstacles.push([p.x + mp.x, p.y + mp.y + d.keyY, d.KEY_R, p]);
     }
   }
@@ -181,7 +181,7 @@ function screwSpot(s, p, d, headR) {
     // no pin on this piece: the middle is best
     if (covered(mp.x, mp.y)) return { x: mp.x, y: mp.y, replacesPin: false };
   }
-  const clear = d.PIN_R + d.BARB + headR + 1.2;
+  const clear = d.MOAT_R + headR + 1.2;
   for (const r of [clear, clear + 2, clear + 4, clear + 7]) {
     for (const deg of [-90, -60, -120, -30, -150, 0, 180, 30, 150]) {
       const a = (deg * Math.PI) / 180;
@@ -381,7 +381,7 @@ export function tileHoles(W, s, plan, tile, section) {
       if (win.area() < 1) continue;
       const cx = p.x + mp.x, cy = p.y + mp.y;
       // hub around the pin, with spokes out to the rim
-      let keep = k(W.CrossSection.circle(d.PIN_R + d.BARB + spoke, 32).translate([cx, cy]));
+      let keep = k(W.CrossSection.circle(d.MOAT_R + spoke, 32).translate([cx, cy]));
       for (const deg of [90, 210, 330]) {
         const bar = k(W.CrossSection.square([spoke, s.cell * 1.2], false).translate([-spoke / 2, 0]).rotate(deg - 90).translate([cx, cy]));
         keep = k(keep.add(bar));
@@ -451,27 +451,43 @@ export function tileSolid(W, s, plan, tile, section, holes = undefined) {
     }
     const adds = [];
     if (s.clickMount) {
-      // split pin with a barb: two springy halves that click into the piece's socket.
-      // Profile (radius, height) revolved around z; it starts 0.3 mm inside the tile.
-      // A 45 degree chamfer around its root makes it stronger and print cleaner;
-      // the piece's socket mouth has the matching negative.
-      const { PIN_R: r, BARB: b, barbZ: zb, PIN_H: h, PIN_CH: ch } = d;
-      const profile = k(new W.CrossSection([[[0, -0.3], [r + ch, -0.3], [r + ch, 0], [r, ch], [r, zb - b], [r + b, zb], [r - 0.25, h], [0, h]]]));
-      let pin = k(profile.revolve(36));
-      // the slot starts above the solid root (and its chamfer) with a round end: a
-      // square corner there is where the pin cracked when pulled off
-      const sr = d.SLOT / 2;
-      const slotBox = k(W.Manifold.cube([d.SLOT, 2 * (r + ch + 1), h], true).translate([0, 0, ch + sr + h / 2]));
-      const slotEnd = k(W.Manifold.cylinder(2 * (r + ch + 1), sr, sr, 24, true).rotate([90, 0, 0]).translate([0, 0, ch + sr]));
-      const slot = k(slotBox.add(slotEnd));
-      pin = k(pin.subtract(slot));
+      // The click pin: a hollow sleeve with a barb, split into four springy fingers.
+      // It stands in a moat in the tile, so the fingers start deep down and are
+      // long enough to bend without breaking. A 45 degree chamfer around the root on
+      // the moat floor makes it stronger and print cleaner.
+      const { PIN_R: r, BARB: b, barbZ: zb, PIN_H: h, PIN_CH: ch, PIN_IN: ri, MOAT_R: mr } = d;
+      const pocketDepth = Math.min(2, T / 2);
+      const pocketShapes = tile.pockets.map((c) => place(bowtie(s, POCKET_GROW), c.x, c.y, c.ang));
+      const pins = new Map(); // moat depth -> pin solid
+      const pinFor = (md) => {
+        if (pins.has(md)) return pins.get(md);
+        const z0 = -md; // the moat floor, below the tile's top face
+        const profile = k(new W.CrossSection([[[0, z0 - 0.3], [r + ch, z0 - 0.3], [r + ch, z0], [r, z0 + ch], [r, zb - b], [r + b, zb], [r - 0.3, h], [0, h]]]));
+        let pin = k(profile.revolve(48));
+        const fz = z0 + ch + 0.3; // the fingers start here (solid ring below)
+        pin = k(pin.subtract(k(W.Manifold.cylinder(h - fz + 1, ri, ri, 32).translate([0, 0, fz]))));
+        // two crossing slots with round ends: a square corner is where a pin cracks
+        const sr = d.SLOT / 2, L = 2 * (r + 2);
+        const slot = k(k(W.Manifold.cube([d.SLOT, L, h - fz + 1], true).translate([0, 0, fz + sr + (h - fz + 1) / 2]))
+          .add(k(W.Manifold.cylinder(L, sr, sr, 24, true).rotate([90, 0, 0]).translate([0, 0, fz + sr]))));
+        pin = k(k(pin.subtract(slot)).subtract(k(slot.rotate([0, 0, 90]))));
+        pins.set(md, pin);
+        return pin;
+      };
+      const moats = [];
       const key = d.hasKey ? k(W.Manifold.cylinder(d.KEY_H + 0.3, d.KEY_R, d.KEY_R - 0.2, 20).translate([0, d.keyY, -0.3])) : null;
       for (const p of tile.pieces) {
         const mp = mountPoint(s, p);
         if (!mp.socket || p.screwAtPin || p.keyholeAtPin) continue; // glued: too little left of a cut piece, or a screw / the keyhole is here
-        adds.push(k(pin.translate([p.x + mp.x, p.y + mp.y, T])));
-        if (key && mp.key) adds.push(k(key.translate([p.x + mp.x, p.y + mp.y, T])));
+        const x = p.x + mp.x, y = p.y + mp.y;
+        // 1 mm floor under the moat; over a connector pocket it stays above the pocket
+        const nearPocket = pocketShapes.some((poly) => pointInPolygon(x, y, poly) || edgeDistance(x, y, poly) < mr + 0.8);
+        const md = Math.round(10 * Math.max(0.6, Math.min(4, nearPocket ? T - pocketDepth - 0.8 : T - 1))) / 10;
+        moats.push(k(W.Manifold.cylinder(md + 1, mr, mr, 48).translate([x, y, T - md])));
+        adds.push(k(pinFor(md).translate([x, y, T])));
+        if (key && mp.key) adds.push(k(key.translate([x, y, T])));
       }
+      if (moats.length) man = k(man.subtract(k(W.Manifold.union(moats))));
     }
     if (adds.length) man = k(man.add(k(W.Manifold.union(adds))));
     const cuts = [];

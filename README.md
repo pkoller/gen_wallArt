@@ -45,7 +45,7 @@ Everything runs client-side. There is no server, account or build step.
   - one 3MF per colour plate (Bambu Studio), every piece numbered and
     with its number recessed into the back
   - modular wall tiles sized to the build plate, with countersunk screw holes,
-    click pins (barbed split pin plus key pin) and bow-tie connectors between tiles
+    click pins (a barbed sleeve with four springy fingers, standing in a moat in the tile, plus key pin) and bow-tie connectors between tiles
     (two per seam); a keyhole in the top-centre tile, right above the centre of
     mass, to hang the panel on one nail
   - plate maps, a 1:1 assembly map, and a README with mounting steps
