@@ -17,7 +17,10 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 // Curated palettes, ordered dark -> light so "By height" reads as depth.
 const PALETTES = {
-  'Bauhaus': ['#1d3fbf', '#f2f0ea', '#e2462c', '#f2b31c', '#232323', '#7f8c8d'],
+  'Spring': ['#2f5d3a', '#6fae5c', '#b9df8a', '#f4b6c8', '#fdf4e3', '#c9a7e8'],
+  'Summer': ['#0e4c6d', '#1fa3b8', '#7fd3c6', '#ffd166', '#fff5d6', '#ef6f4f'],
+  'Autumn': ['#3b1f14', '#7a2e17', '#b8531e', '#e08e2b', '#f1c27d', '#5e6b2f'],
+  'Winter': ['#1c2b3a', '#3d5a73', '#7f9db5', '#c7d8e6', '#f5f8fb', '#8a1c2b'],
   'Ocean': ['#0b2545', '#13315c', '#2f6fae', '#8db7d6', '#e8f1f2', '#f4d35e'],
   'Sunset': ['#2b1b3d', '#7a2e4f', '#d1495b', '#ed7f4f', '#f6c06b', '#fbe7c6'],
   'Terracotta': ['#6b3e26', '#b5651d', '#d9a066', '#efd9b4', '#f7f1e6', '#3e5641'],
