@@ -14,15 +14,19 @@ export function loadManifold() {
 // Click mount dimensions (mm). The pin sits on the wall tile, the socket in the piece.
 export function mountDims(s) {
   const c = s.fitClearance;
-  const PIN_R = 2.4, PIN_H = 3.2, BARB = 0.35;
+  // barb 0.25 mm (0.35 was too hard to click on and broke the pin when pulled off)
+  const PIN_R = 2.4, PIN_H = 3.2, BARB = 0.25;
   const barbZ = PIN_H - 1.05;                    // widest point of the barb above the tile
   const d = {
     PIN_R, PIN_H, BARB, barbZ, SLOT: 1.2,
     PIN_CH: 0.8,                               // 45 degree fillet-like chamfer around the pin root (as high as the solid part under the slot)
-    SOCK_R: PIN_R + c,                         // socket bore
+    SOCK_R: PIN_R + c * 0.5,                   // socket bore (half the fit clearance: a full one let pieces wobble)
     SOCK_D: PIN_H + 0.4,                       // socket depth into the piece
-    GROOVE_R: PIN_R + BARB + c * 0.75,         // undercut the barb snaps into
-    G0: barbZ - 0.4, G1: barbZ + 0.5,
+    GROOVE_R: PIN_R + BARB + c * 0.5,          // undercut the barb snaps into
+    // the groove: straight from the barb's widest point up (G0..G1); below it a 45
+    // degree cone that matches the barb's lower flank, so the piece sits snug (no
+    // axial play) and comes off by sliding over it instead of catching on a step
+    G0: barbZ, G1: barbZ + 0.5,
     KEY_R: 1.3,
     KEYHOLE_R: 1.3 + c,
   };
@@ -162,6 +166,8 @@ export function pieceSolid(W, s, p) {
       }
       cuts.push(at(k(W.Manifold.cylinder(d.SOCK_D + 0.05, d.SOCK_R, d.SOCK_R, 40)), -0.05));
       cuts.push(at(k(W.Manifold.cylinder(d.G1 - d.G0, d.GROOVE_R, d.GROOVE_R, 40)), d.G0));
+      const cone = d.GROOVE_R - d.SOCK_R;
+      cuts.push(at(k(W.Manifold.cylinder(cone + 0.001, d.SOCK_R, d.GROOVE_R, 40)), d.G0 - cone));
       // the socket mouth: the negative of the pin's root chamfer (0.1 mm more), so the
       // piece sits flat on the tile; it also guides the pin in
       const ch = d.PIN_CH + 0.1;

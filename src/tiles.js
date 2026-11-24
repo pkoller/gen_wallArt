@@ -458,8 +458,12 @@ export function tileSolid(W, s, plan, tile, section, holes = undefined) {
       const { PIN_R: r, BARB: b, barbZ: zb, PIN_H: h, PIN_CH: ch } = d;
       const profile = k(new W.CrossSection([[[0, -0.3], [r + ch, -0.3], [r + ch, 0], [r, ch], [r, zb - b], [r + b, zb], [r - 0.25, h], [0, h]]]));
       let pin = k(profile.revolve(36));
-      // the slot starts above the solid root (and its chamfer)
-      const slot = k(W.Manifold.cube([d.SLOT, 2 * (r + ch + 1), h], true).translate([0, 0, ch + h / 2]));
+      // the slot starts above the solid root (and its chamfer) with a round end: a
+      // square corner there is where the pin cracked when pulled off
+      const sr = d.SLOT / 2;
+      const slotBox = k(W.Manifold.cube([d.SLOT, 2 * (r + ch + 1), h], true).translate([0, 0, ch + sr + h / 2]));
+      const slotEnd = k(W.Manifold.cylinder(2 * (r + ch + 1), sr, sr, 24, true).rotate([90, 0, 0]).translate([0, 0, ch + sr]));
+      const slot = k(slotBox.add(slotEnd));
       pin = k(pin.subtract(slot));
       const key = d.hasKey ? k(W.Manifold.cylinder(d.KEY_H + 0.3, d.KEY_R, d.KEY_R - 0.2, 20).translate([0, d.keyY, -0.3])) : null;
       for (const p of tile.pieces) {
