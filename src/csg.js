@@ -22,7 +22,11 @@ export function mountDims(s) {
   // up by 1.25, with the barb (0.25), the slots and the fit kept: thicker, wider
   // fingers, and longer, so they bend as far with less strain at the root.
   // Fit 0.05 clicked best in test prints.
-  const PIN_R = 3.75, PIN_H = 4.0, BARB = 0.25;
+  // The downforce: after the click the fingers stay pressed in by PRELOAD, so the
+  // barb's lower 45 degree flank pushes on the matching cone in the socket and
+  // pulls the piece down onto the tile. With 0.25 / 0.05 the 7.5 mm pin held the
+  // blade down too weakly (test 6). s.pinBarb / s.pinPreload: test prints only.
+  const PIN_R = 3.75, PIN_H = 4.0, BARB = s.pinBarb ?? 0.35, PRELOAD = s.pinPreload ?? 0.15;
   const barbZ = PIN_H - 1.1;                     // widest point of the barb above the tile
   const d = {
     PIN_R, PIN_H, BARB, barbZ,
@@ -34,7 +38,7 @@ export function mountDims(s) {
     MOUTH: 0.4,                                // lead-in chamfer at the socket mouth
     SOCK_R: PIN_R + c * 0.5,                   // socket bore (half the fit clearance: a full one let pieces wobble)
     SOCK_D: PIN_H + 0.4,                       // socket depth into the piece
-    GROOVE_R: PIN_R + BARB + c * 0.25 - 0.05,  // undercut the barb snaps into (the fingers stay a touch pressed: no wobble)
+    GROOVE_R: PIN_R + BARB + c * 0.25 - PRELOAD, // undercut the barb snaps into (the fingers stay pressed: downforce, no wobble)
     // the groove: straight from the barb's widest point up (G0..G1); below it a 45
     // degree cone that matches the barb's lower flank, so the piece sits snug (no
     // axial play) and comes off by sliding over it instead of catching on a step
