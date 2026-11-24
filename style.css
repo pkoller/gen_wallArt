@@ -87,6 +87,7 @@ button[hidden] { display: none; }
 /* "Request this print": floating in the 3D view, bottom right */
 #cta { position: absolute; right: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 14px; border-radius: 14px; background: rgba(255, 255, 255, 0.92); box-shadow: 0 2px 12px rgba(0,0,0,0.16); }
 #cta[hidden] { display: none; }
+#cta .price[hidden] { display: none; }
 #cta .price { display: flex; flex-direction: column; align-items: center; line-height: 1.25; }
 #cta .price span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
 #cta .price b { font-size: 24px; font-variant-numeric: tabular-nums; }

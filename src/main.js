@@ -1075,6 +1075,9 @@ function checkTouches(L) {
   document.getElementById('statsOpen').onclick = () => set(false);
 }
 let lastStats = { pieces: 0, plates: 0, grams: 0 };
+// The price estimate is off for now: the request button stays, without a price.
+// Set to true to show it again (next to the button and in the request).
+const SHOW_PRICE = false;
 let lastPrice = null;
 const fmtGrams = (g) => (g >= 1000 ? (g / 1000).toFixed(2) + ' kg' : g.toFixed(0) + ' g');
 function regenerate() {
@@ -1104,9 +1107,10 @@ function regenerate() {
   try { plates = packPlates(S, layout); } catch (e) { /* too big */ }
   const est = estimate(S, layout, tiles ? tiles.sections : null, tiles ? tiles.holes : null);
   lastStats = { pieces: layout.pieces.length, plates: plates.length, grams: est.grams };
-  lastPrice = estimatePrice(S, lastStats);
-  document.getElementById('priceRange').textContent = `${formatPrice(lastPrice.low)} – ${formatPrice(lastPrice.high)}`;
-  document.getElementById('priceRange').title = `${lastPrice.printing === 'farm' ? 'printed by a print farm' : `about ${Math.round(lastPrice.hours)} printer hours`}, ready in about ${lastPrice.weeks} weeks`;
+  lastPrice = SHOW_PRICE ? estimatePrice(S, lastStats) : null;
+  document.querySelector('#cta .price').hidden = !SHOW_PRICE;
+  if (lastPrice) document.getElementById('priceRange').textContent = `${formatPrice(lastPrice.low)} – ${formatPrice(lastPrice.high)}`;
+  if (lastPrice) document.getElementById('priceRange').title = `${lastPrice.printing === 'farm' ? 'printed by a print farm' : `about ${Math.round(lastPrice.hours)} printer hours`}, ready in about ${lastPrice.weeks} weeks`;
   const shallowPieces = S.mount && S.clickMount ? layout.pieces.filter((p) => socketTooShallow(S, p)) : [];
   warnItems = warningItems(layout, shallowPieces);
   const counts = Array.from({ length: S.colorCount }, (_, c) => layout.pieces.filter((p) => p.color === c).length);
