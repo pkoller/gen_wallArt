@@ -28,8 +28,9 @@ export function mountDims(s) {
     PIN_R, PIN_H, BARB, barbZ,
     SLOT: 1.0,                                 // two crossing slots: four fingers
     PIN_IN: 2.15,                              // the sleeve's inner radius (fingers 1.6 mm thick)
-    MOAT_R: PIN_R + 0.6,                       // the moat around the pin, into the tile
-    PIN_CH: 0.5,                               // 45 degree chamfer around the pin root, on the moat floor
+    FILLET: 1.0,                               // round fillet around the pin root, on the moat floor
+    FILLET_IN: 0.6,                            // round fillet in the bottom of the sleeve's bore
+    MOAT_R: PIN_R + 1.0 + 0.5,                 // the moat around the pin, into the tile (room for the fillet)
     MOUTH: 0.4,                                // lead-in chamfer at the socket mouth
     SOCK_R: PIN_R + c * 0.5,                   // socket bore (half the fit clearance: a full one let pieces wobble)
     SOCK_D: PIN_H + 0.4,                       // socket depth into the piece
@@ -46,7 +47,7 @@ export function mountDims(s) {
   d.KEYHOLE_D = Math.min(2.4, baseThickness(s) - 0.6);
   d.hasKey = d.KEYHOLE_D >= 0.9;
   d.KEY_H = d.KEYHOLE_D - 0.4;
-  d.keyY = Math.max(d.GROOVE_R + d.KEYHOLE_R + 1, s.cell * 0.25);
+  d.keyY = Math.max(d.GROOVE_R + d.KEYHOLE_R + 1, d.MOAT_R + d.KEY_R + 0.6, s.cell * 0.25); // clear of the moat
   d.pinGap = s.cell * 0.4; // centre to centre of two pins (twoPins): 20 mm at 50 mm, 40 mm at 100 mm
   return d;
 }
