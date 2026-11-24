@@ -1008,6 +1008,15 @@ function warningItems(L, shallowPieces) {
   if (shallowPieces.length) items.push(off('boss')
     ? { id: 'boss', cls: 'err', safety: true, pieces: shallowPieces, text: `${shallowPieces.length} thin pieces get no boss behind the click socket: the socket may show through the front (safety off)` }
     : { id: 'boss', cls: 'warn', safety: true, pieces: shallowPieces, text: `${shallowPieces.length} thin pieces get a small boss behind the click socket (raise min height to avoid)` });
+  // the keyhole never takes a click pin; where the pins leave no room it moves off
+  // centre (the panel then hangs crooked on one nail) or is left out
+  const plan = tiles && tiles.plan;
+  if (plan && S.keyhole) {
+    const kh = plan.keyhole;
+    if (!kh) items.push({ id: 'keyhole', cls: 'warn', pieces: [], text: 'No room for the keyhole between the click pins: hang the panel with the wall screws (or use bigger pieces)' });
+    else if (Math.abs(kh.offCentre) > 1.01) items.push({ id: 'keyhole', cls: 'warn', pieces: L.pieces.filter((p) => p.tile === kh.tile),
+      text: `The keyhole sits ${Math.abs(kh.offCentre).toFixed(0)} mm off centre (click pins in the way): on one nail the panel hangs slightly crooked, so also use the wall screws` });
+  }
   return items;
 }
 function renderWarnings() {

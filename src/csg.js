@@ -119,9 +119,11 @@ function backOutline(s, p) {
 // Where the click socket sits on a piece (panel frame, relative to its centre):
 // the centre, or the middle of what is left of a piece trimmed by the edge cut.
 // socket/key are false when they do not fit; such a piece is glued instead.
-export function mountPoint(s, p) {
+// p.pinShift moves it sideways (the keyhole pushes click pins out of its way).
+export function mountPoint(s, p, shift = p.pinShift) {
   const back = backOutline(s, p);
-  const [x, y] = p.anchor || [0, 0];
+  const [ax, ay] = p.anchor || [0, 0];
+  const x = ax + (shift ? shift[0] : 0), y = ay + (shift ? shift[1] : 0);
   const d = mountDims(s);
   const socket = !!s.clickMount && pointInPolygon(x, y, back) && edgeDistance(x, y, back) >= d.GROOVE_R + 1.2;
   const key = socket && d.hasKey && pointInPolygon(x, y + d.keyY, back) && edgeDistance(x, y + d.keyY, back) >= d.KEYHOLE_R + 0.8;

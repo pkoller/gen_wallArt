@@ -90,17 +90,16 @@ function placeKeyhole(s, tiles, connectors, cut) {
   const segDist = (px, py, x, y0, y1) => Math.hypot(px - x, py - Math.max(y0, Math.min(y1, py)));
   // On one nail the panel turns until its centre of mass hangs straight below
   // the nail, so the nail goes right above it (pieces and tiles, by area and height).
-  let wsum = 0, mx = 0;
+  let wsum = 0, mx = 0, my = 0;
   for (const p of pieces) {
     const w = polygonArea(p.cell) * (s.tileThickness + s.base + 0.3 * p.h);
-    wsum += w; mx += w * p.x;
+    wsum += w; mx += w * p.x; my += w * p.y;
   }
   const cx = Math.round((mx / wsum) * 2) / 2;
   const top = Math.max(...pieces.map((p) => p.y + p.R));
-  // hit: obstacles in the way; with pinsGiveWay, click pins do not count (their
-  // pieces get glued instead) but screws and connectors still do
-  const hit = (x, y, pinsGiveWay) => obstacles.filter(([ox, oy, r, p]) =>
-    (!pinsGiveWay || !p) && segDist(ox, oy, x, y, y + LEN) < HEAD_R + r + 1.5);
+  // hit: click pins, key pins, screws or connectors in the way (a click pin is
+  // never given up for the keyhole)
+  const hit = (x, y) => obstacles.some(([ox, oy, r]) => segDist(ox, oy, x, y, y + LEN) < HEAD_R + r + 1.5);
   const tileAt = (x, y) => {
     const pts = outline(x, y);
     if (zone && !pts.every(([px, py]) => pointInPolygon(px, py, zone))) return -1;
@@ -108,32 +107,57 @@ function placeKeyhole(s, tiles, connectors, cut) {
   };
   const ys = [];
   for (let y = top - LEN - HEAD_R; y > top - LEN - HEAD_R - 4 * pitch; y -= 1) ys.push(y);
-  const found = (x, y, t, glued = []) => {
-    for (const p of glued) p.keyholeAtPin = true; // glued on: the keyhole took its click pin
-    return { x, y, tile: tiles[t].n, nailX: x, nailY: y + LEN, offCentre: x - cx, glued: glued.map((p) => p.n) };
-  };
-  // 1. on the centre line (within 1 mm), as high as possible, every pin kept
-  for (const x of [cx, cx + 0.5, cx - 0.5, cx + 1, cx - 1]) for (const y of ys) {
-    if (hit(x, y, false).length) continue;
+  const found = (x, y, t) => ({ x, y, tile: tiles[t].n, nailX: x, nailY: y + LEN, offCentre: x - cx });
+  const line = [cx, cx + 0.5, cx - 0.5, cx + 1, cx - 1];
+  // 1. on the centre line (within 1 mm), as high as possible
+  for (const x of line) for (const y of ys) {
+    if (hit(x, y)) continue;
     const t = tileAt(x, y);
     if (t >= 0) return found(x, y, t);
   }
-  // 2. on the centre line, taking the click pin of as few pieces as possible
-  let best = null;
-  for (const y of ys) {
-    if (hit(cx, y, true).length) continue;
+  // 2. still on the centre line, further down: the panel hangs straight as long
+  // as the nail is above its centre of mass
+  const low = my / wsum + pitch;
+  for (let y = ys[ys.length - 1] - 1; y > low; y -= 1) for (const x of line) {
+    if (hit(x, y)) continue;
+    const t = tileAt(x, y);
+    if (t >= 0) return found(x, y, t);
+  }
+  // 3. on the centre line, with the click pins in the way moved sideways inside
+  // their pieces (never removed)
+  const screws = tiles.flatMap((t) => t.screws);
+  const headR = s.screwDiameter + 0.3;
+  const pinOK = (p, shift, others) => {
+    const was = mountPoint(s, p), mp = mountPoint(s, p, shift);
+    if (!mp.socket || mp.key !== was.key) return false;
+    const px = p.x + mp.x, py = p.y + mp.y;
+    if (screws.some((sc) => Math.hypot(sc.x - px, sc.y - py) < d.MOAT_R + headR + 1)) return false;
+    return others.every(([ox, oy, r, q]) => q === p || Math.hypot(ox - px, oy - py) >= d.MOAT_R + r + 1);
+  };
+  for (const y of [...ys, ...Array.from({ length: Math.max(0, Math.floor(ys[ys.length - 1] - 1 - low)) }, (_, i) => ys[ys.length - 1] - 1 - i)]) {
     const t = tileAt(cx, y);
     if (t < 0) continue;
-    const glued = [...new Set(hit(cx, y, false).map((o) => o[3]))];
-    if (!best || glued.length < best.glued.length) best = { y, t, glued };
-    if (glued.length <= 1) break;
+    const blocking = obstacles.filter(([ox, oy, r]) => segDist(ox, oy, cx, y, y + LEN) < HEAD_R + r + 1.5);
+    if (!blocking.length || blocking.some((o) => !o[3])) continue; // a screw or connector: no
+    const moves = new Map();
+    for (const [ox, oy, r, p] of blocking) {
+      const need = HEAD_R + r + 1.6, dy = oy - Math.max(y, Math.min(y + LEN, oy));
+      if (Math.abs(dy) >= need) continue;
+      const dx = Math.sqrt(need * need - dy * dy) - Math.abs(ox - cx);
+      const dir = ox >= cx ? 1 : -1;
+      moves.set(p, Math.max(moves.get(p) || 0, dx) * dir);
+    }
+    let ok = true;
+    for (const [p, mx] of moves) if (!pinOK(p, [mx, 0], obstacles)) { ok = false; break; }
+    if (!ok) continue;
+    for (const [p, mx] of moves) p.pinShift = [mx, 0];
+    return found(cx, y, t);
   }
-  if (best) return found(cx, best.y, best.t, best.glued);
-  // 3. nearest spot beside the centre line
+  // 4. nearest spot beside the centre line
   for (let k = 3; k <= 4 * pitch; k++) {
     const x = cx + (k & 1 ? 1 : -1) * Math.ceil(k / 2) * 0.5;
     for (const y of ys) {
-      if (hit(x, y, false).length) continue;
+      if (hit(x, y)) continue;
       const t = tileAt(x, y);
       if (t >= 0) return found(x, y, t);
     }
@@ -197,6 +221,7 @@ function screwSpot(s, p, d, headR) {
 export function planTiles(s, layout) {
   const pieces = layout.pieces;
   if (!pieces.length) return { tiles: [], connectors: [] };
+  for (const p of pieces) delete p.pinShift; // set again by placeKeyhole
   const pitch = s.cell + s.gap;
   // a tile reaches as far beyond its outermost piece centres as the cells do
   let halfW = 0, halfH = 0;
@@ -502,7 +527,7 @@ export function tileSolid(W, s, plan, tile, section, holes = undefined) {
       const key = d.hasKey ? k(W.Manifold.cylinder(d.KEY_H + 0.3, d.KEY_R, d.KEY_R - 0.2, 20).translate([0, d.keyY, -0.3])) : null;
       for (const p of tile.pieces) {
         const mp = mountPoint(s, p);
-        if (!mp.socket || p.keyholeAtPin) continue; // glued: too little left of a cut piece, or the keyhole is here
+        if (!mp.socket) continue; // glued: too little left of a cut piece
         const x = p.x + mp.x, y = p.y + mp.y;
         // 1 mm floor under the moat; over a connector pocket it stays above the pocket
         const nearPocket = pocketShapes.some((poly) => pointInPolygon(x, y, poly) || edgeDistance(x, y, poly) < mr + 0.8);
