@@ -351,7 +351,7 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
         ? `3. Either hang the panel on one nail: the green cross on the map (keyhole on the back of tile T${tiles.plan.keyhole.tile}, top centre); put the nail head through the round opening and let the panel drop onto it. Or, for a heavy panel, screw each tile to the wall through its countersunk holes (${s.screwDiameter} mm countersunk screws; red circles on the map).`
         : `3. Screw each tile to the wall through its countersunk holes (${s.screwDiameter} mm countersunk screws; red circles on the map).`,
       s.clickMount
-        ? `4. Click each piece onto its pin${s.backNumbers ? ' (the piece number is engraved on the tile next to its pin)' : ''}. The small key pin only lets it go on one way round.`
+        ? `4. Click each piece onto its ${s.cell >= 50 ? 'two pins' : 'pin'}${s.backNumbers ? ' (the piece number is engraved on the tile beside them)' : ''}. The small key pin only lets it go on one way round.`
         : `4. Glue each piece onto its place${s.backNumbers ? ' (the piece number is engraved on the tile)' : ''}.`);
   } else {
     lines.push('', 'assembly_map.svg is 1:1 scale: print it tiled or use it as a guide on the backing board.');

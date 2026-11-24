@@ -2,7 +2,7 @@
 // Each tile follows the outline of the grid cells it carries, has countersunk
 // screw holes, a click pin under every piece, and bow-tie pockets on the back
 // that join it to its neighbours with printed bow-tie keys.
-import { mountDims, mountPoint, textSection, textWidth, scope, fromManifold } from './csg.js';
+import { mountDims, mountPoint, mountObstacles, textSection, textWidth, scope, fromManifold } from './csg.js';
 import { pointInPolygon, insetConvex, edgeDistance, polygonArea } from './shapes.js';
 import { pieceBase } from './layout.js';
 
@@ -74,13 +74,7 @@ function placeKeyhole(s, tiles, connectors, cut) {
   const d = mountDims(s);
   const { HEAD_R, LEN } = KEYHOLE;
   const obstacles = []; // [x, y, r, piece whose click pin this is (or null)]
-  for (const p of pieces) {
-    const mp = mountPoint(s, p);
-    if (mp.socket) {
-      obstacles.push([p.x + mp.x, p.y + mp.y, d.MOAT_R, p]);
-      if (mp.key && d.hasKey) obstacles.push([p.x + mp.x, p.y + mp.y + d.keyY, d.KEY_R, p]);
-    }
-  }
+  for (const p of pieces) for (const o of mountObstacles(s, p)) obstacles.push([...o, p]);
   for (const t of tiles) for (const sc of t.screws) obstacles.push([sc.x, sc.y, s.screwDiameter + 0.3, null]);
   const bt = bowtie(s, POCKET_GROW)[2][0];
   for (const c of connectors) obstacles.push([c.x, c.y, bt + 0.5, null]);
@@ -129,10 +123,10 @@ function placeKeyhole(s, tiles, connectors, cut) {
   const headR = s.screwDiameter + 0.3;
   const pinOK = (p, shift, others) => {
     const was = mountPoint(s, p), mp = mountPoint(s, p, shift);
-    if (!mp.socket || mp.key !== was.key) return false;
-    const px = p.x + mp.x, py = p.y + mp.y;
-    if (screws.some((sc) => Math.hypot(sc.x - px, sc.y - py) < d.MOAT_R + headR + 1)) return false;
-    return others.every(([ox, oy, r, q]) => q === p || Math.hypot(ox - px, oy - py) >= d.MOAT_R + r + 1);
+    if (!mp.socket || mp.key !== was.key || mp.pins.length !== was.pins.length) return false;
+    return mountObstacles(s, p, mp).every(([px, py, pr]) =>
+      !screws.some((sc) => Math.hypot(sc.x - px, sc.y - py) < pr + headR + 1) &&
+      others.every(([ox, oy, r, q]) => q === p || Math.hypot(ox - px, oy - py) >= pr + r + 1));
   };
   for (const y of [...ys, ...Array.from({ length: Math.max(0, Math.floor(ys[ys.length - 1] - 1 - low)) }, (_, i) => ys[ys.length - 1] - 1 - i)]) {
     const t = tileAt(cx, y);
@@ -191,7 +185,7 @@ const place = (pts, x, y, ang) => {
 
 // Where a wall screw can go under piece p (panel frame, relative to its centre):
 // fully covered by the piece's base and its blade, so it cannot be seen, and
-// clear of the click pin and key pin. null if there is no such spot (the screw
+// clear of the click pins and key pin. null if there is no such spot (the screw
 // then goes between pieces: a click pin is never given up for a screw).
 function screwSpot(s, p, d, headR) {
   const mp = mountPoint(s, p);
@@ -206,12 +200,17 @@ function screwSpot(s, p, d, headR) {
     if (covered(mp.x, mp.y)) return { x: mp.x, y: mp.y };
   }
   const clear = d.MOAT_R + headR + 1.2;
+  const obst = mountObstacles(s, { x: 0, y: 0 }, mp); // relative to the piece centre
+  const free = (x, y) => obst.every(([ox, oy, r]) => Math.hypot(x - ox, y - oy) >= r + headR + 1.2);
+  // two pins: between them first (on the side away from the key pin)
+  if (mp.pins.length > 1 && free(mp.x - clear, mp.y) && covered(mp.x - clear, mp.y)) return { x: mp.x - clear, y: mp.y };
+  // around the (lower) pin
+  const [lx, ly] = mp.pins.length ? mp.pins[mp.pins.length - 1] : [mp.x, mp.y];
   for (const r of [clear, clear + 2, clear + 4, clear + 7]) {
     for (const deg of [-90, -60, -120, -30, -150, 0, 180, 30, 150]) {
       const a = (deg * Math.PI) / 180;
-      const x = mp.x + r * Math.cos(a), y = mp.y + r * Math.sin(a);
-      if (mp.key && Math.hypot(x - mp.x, y - mp.y - d.keyY) < d.KEY_R + headR + 1) continue;
-      if (covered(x, y)) return { x, y };
+      const x = lx + r * Math.cos(a), y = ly + r * Math.sin(a);
+      if (free(x, y) && covered(x, y)) return { x, y };
     }
   }
   return null;
@@ -286,12 +285,7 @@ export function planTiles(s, layout) {
   for (const t of tiles) {
     const host = t.pieces.length > 1 ? tileHost(t) : null; // keep the tile-number piece free
     const pins = [];
-    for (const p of t.pieces) {
-      const mp = mountPoint(s, p);
-      if (!mp.socket) continue;
-      pins.push([p.x + mp.x, p.y + mp.y, d.MOAT_R]);
-      if (mp.key && d.hasKey) pins.push([p.x + mp.x, p.y + mp.y + d.keyY, d.KEY_R]);
-    }
+    for (const p of t.pieces) pins.push(...mountObstacles(s, p));
     const tileCells = t.pieces.map((p) => cellOf.get(p));
     const onTile = (x, y) => {
       for (let k = 0; k < 12; k++) {
@@ -415,16 +409,13 @@ function tileLabel(s, plan, tile, p, polys) {
   const d = mountDims(s);
   const mp = mountPoint(s, p);
   const cx0 = p.x + mp.x, cy0 = p.y + mp.y;
+  const low = mp.pins.length ? mp.pins[mp.pins.length - 1] : [mp.x, mp.y];
+  const lx = p.x + low[0], ly = p.y + low[1];
   const cell = cellPolygon(s, p);
   const n = String(p.n).length;
   const kh = plan.keyhole && plan.keyhole.tile === tile.n ? plan.keyhole : null;
   const avoid = []; // [x, y, clearance]
-  for (const q of tile.pieces) {
-    const m = mountPoint(s, q);
-    if (!m.socket) continue;
-    avoid.push([q.x + m.x, q.y + m.y, d.MOAT_R + 0.6]);
-    if (m.key) avoid.push([q.x + m.x, q.y + m.y + d.keyY, d.KEY_R + 0.6]);
-  }
+  for (const q of tile.pieces) for (const [x, y, r] of mountObstacles(s, q)) avoid.push([x, y, r + 0.6]);
   for (const sc of tile.screws) avoid.push([sc.x, sc.y, s.screwDiameter + 0.3 + 0.8]);
   const inside = (x, y) => polys.some((poly) => pointInPolygon(x, y, poly)) && polys.every((poly) => edgeDistance(x, y, poly) >= 0.8);
   const fits = (x, y, w, h) => {
@@ -441,9 +432,10 @@ function tileLabel(s, plan, tile, p, polys) {
   const off = mp.socket ? d.MOAT_R + 0.8 : 0;
   for (let h = Math.min(6, s.cell * 0.2); h >= 2.5; h -= 0.25) {
     const w = textWidth(n, h);
-    const spots = mp.socket
-      ? [[cx0, cy0 - off - h / 2], [cx0 - off - w / 2, cy0], [cx0 + off + w / 2, cy0], [cx0, cy0 + off + h / 2 + (mp.key ? d.keyY : 0)]]
-      : [[cx0, cy0]];
+    const spots = !mp.socket ? [[cx0, cy0]]
+      : mp.pins.length > 1 // two pins: between them (away from the key pin), else around the lower one
+        ? [[cx0 - w / 2 - 1, cy0], [cx0, cy0], [lx, ly - off - h / 2], [lx - off - w / 2, ly], [lx + off + w / 2, ly]]
+        : [[cx0, cy0 - off - h / 2], [cx0 - off - w / 2, cy0], [cx0 + off + w / 2, cy0], [cx0, cy0 + off + h / 2 + (mp.key ? d.keyY : 0)]];
     for (const [x, y] of spots) if (fits(x, y, w, h)) return { h, x, y, w };
   }
   return null;
@@ -478,14 +470,25 @@ export function tileHoles(W, s, plan, tile, section) {
       const outline = k(new W.CrossSection([base.map(([x, y]) => [x + p.x, y + p.y])], 'Positive'));
       let win = k(outline.offset(-rim, 'Miter', 2));
       if (win.area() < 1) continue;
-      const cx = p.x + mp.x, cy = p.y + mp.y;
-      // hub around the pin, with spokes out to the rim
-      let keep = k(W.CrossSection.circle(d.MOAT_R + spoke, 32).translate([cx, cy]));
-      for (const deg of [90, 210, 330]) {
-        const bar = k(W.CrossSection.square([spoke, s.cell * 1.2], false).translate([-spoke / 2, 0]).rotate(deg - 90).translate([cx, cy]));
-        keep = k(keep.add(bar));
+      // a hub around each pin with spokes out to the rim (the upper spoke of the
+      // lower pin joins the two)
+      let keep = null;
+      const add = (cs) => { keep = keep ? k(keep.add(cs)) : cs; };
+      for (const [px, py] of mp.pins) {
+        const cx = p.x + px, cy = p.y + py;
+        add(k(W.CrossSection.circle(d.MOAT_R + spoke, 32).translate([cx, cy])));
+        for (const deg of [90, 210, 330]) {
+          add(k(W.CrossSection.square([spoke, s.cell * 1.2], false).translate([-spoke / 2, 0]).rotate(deg - 90).translate([cx, cy])));
+        }
       }
-      if (mp.key) keep = k(keep.add(k(W.CrossSection.circle(d.KEY_R + spoke, 20).translate([cx, cy + d.keyY]))));
+      if (mp.keyAt) {
+        const kx = p.x + mp.keyAt[0], ky = p.y + mp.keyAt[1];
+        add(k(W.CrossSection.circle(d.KEY_R + spoke, 20).translate([kx, ky])));
+        if (mp.pins.length > 1) { // a spoke from the middle out to the key pin
+          const mx = p.x + mp.x, my = p.y + mp.y;
+          add(k(W.CrossSection.square([kx - mx, spoke], false).translate([mx, my - spoke / 2])));
+        }
+      }
       win = k(win.subtract(keep));
       // only worth it if the material removed beats the extra walls printed around the window
       const T = s.tileThickness, tb = Math.min(s.topBottom, T / 2);
@@ -579,17 +582,18 @@ export function tileSolid(W, s, plan, tile, section, holes = undefined) {
         return pin;
       };
       const moats = [];
-      const key = d.hasKey ? k(W.Manifold.cylinder(d.KEY_H + 0.3, d.KEY_R, d.KEY_R - 0.2, 20).translate([0, d.keyY, -0.3])) : null;
+      const key = d.hasKey ? k(W.Manifold.cylinder(d.KEY_H + 0.3, d.KEY_R, d.KEY_R - 0.2, 20).translate([0, 0, -0.3])) : null;
       for (const p of tile.pieces) {
-        const mp = mountPoint(s, p);
-        if (!mp.socket) continue; // glued: too little left of a cut piece
-        const x = p.x + mp.x, y = p.y + mp.y;
-        // 1 mm floor under the moat; over a connector pocket it stays above the pocket
-        const nearPocket = pocketShapes.some((poly) => pointInPolygon(x, y, poly) || edgeDistance(x, y, poly) < mr + 0.8);
-        const md = Math.round(10 * Math.max(0.6, Math.min(4, nearPocket ? T - pocketDepth - 0.8 : T - 1))) / 10;
-        moats.push(k(W.Manifold.cylinder(md + 1, mr, mr, 48).translate([x, y, T - md])));
-        adds.push(k(pinFor(md).translate([x, y, T])));
-        if (key && mp.key) adds.push(k(key.translate([x, y, T])));
+        const mp = mountPoint(s, p); // no pins: glued (too little left of a cut piece)
+        for (const [px, py] of mp.pins) {
+          const x = p.x + px, y = p.y + py;
+          // 1 mm floor under the moat; over a connector pocket it stays above the pocket
+          const nearPocket = pocketShapes.some((poly) => pointInPolygon(x, y, poly) || edgeDistance(x, y, poly) < mr + 0.8);
+          const md = Math.round(10 * Math.max(0.6, Math.min(4, nearPocket ? T - pocketDepth - 0.8 : T - 1))) / 10;
+          moats.push(k(W.Manifold.cylinder(md + 1, mr, mr, 48).translate([x, y, T - md])));
+          adds.push(k(pinFor(md).translate([x, y, T])));
+        }
+        if (key && mp.keyAt) adds.push(k(key.translate([p.x + mp.keyAt[0], p.y + mp.keyAt[1], T])));
       }
       if (moats.length) man = k(man.subtract(k(W.Manifold.union(moats))));
     }

@@ -44,6 +44,7 @@ export function mountDims(s) {
   d.hasKey = d.KEYHOLE_D >= 0.9;
   d.KEY_H = d.KEYHOLE_D - 0.4;
   d.keyY = Math.max(d.GROOVE_R + d.KEYHOLE_R + 1, s.cell * 0.25);
+  d.pinGap = s.cell * 0.4; // centre to centre of two pins (twoPins): 20 mm at 50 mm, 40 mm at 100 mm
   return d;
 }
 
@@ -116,24 +117,69 @@ function backOutline(s, p) {
   return p.foot.map(([x, y]) => [x * c - y * sn, x * sn + y * c]);
 }
 
-// Where the click socket sits on a piece (panel frame, relative to its centre):
-// the centre, or the middle of what is left of a piece trimmed by the edge cut.
-// socket/key are false when they do not fit; such a piece is glued instead.
-// p.pinShift moves it sideways (the keyhole pushes click pins out of its way).
+// Pieces of 50 mm and more hang on two click pins (one above the other: that
+// holds the heavy piece against tipping away from the wall best).
+export const twoPins = (s) => s.cell >= 50;
+
+// Where the click sockets sit on a piece (panel frame, relative to its centre).
+// x, y: the middle (the piece centre, or the middle of what is left of a piece
+// trimmed by the edge cut). pins: [[x, y], ...] the click pins, two one above the
+// other on pieces of 50 mm and more (one when two do not fit). keyAt: [x, y] of
+// the key pin, or null. socket/key are false when they do not fit; such a piece
+// is glued instead. p.pinShift moves it all sideways (the keyhole pushes click
+// pins out of its way).
 export function mountPoint(s, p, shift = p.pinShift) {
   const back = backOutline(s, p);
   const [ax, ay] = p.anchor || [0, 0];
   const x = ax + (shift ? shift[0] : 0), y = ay + (shift ? shift[1] : 0);
   const d = mountDims(s);
-  const socket = !!s.clickMount && pointInPolygon(x, y, back) && edgeDistance(x, y, back) >= d.GROOVE_R + 1.2;
-  const key = socket && d.hasKey && pointInPolygon(x, y + d.keyY, back) && edgeDistance(x, y + d.keyY, back) >= d.KEYHOLE_R + 0.8;
-  return { x, y, socket, key };
+  const fits = (px, py, r) => pointInPolygon(px, py, back) && edgeDistance(px, py, back) >= r;
+  const pinFits = ([px, py]) => fits(px, py, d.GROOVE_R + 1.2);
+  const keyFits = ([px, py]) => d.hasKey && fits(px, py, d.KEYHOLE_R + 0.8);
+  if (s.clickMount && twoPins(s)) {
+    // two pins: the key pin goes beside the middle, so a piece turned round does not fit
+    const pins = [[x, y + d.pinGap / 2], [x, y - d.pinGap / 2]];
+    const keyAt = [x + d.keyY, y];
+    if (pins.every(pinFits)) return { x, y, pins, socket: true, key: keyFits(keyAt), keyAt: keyFits(keyAt) ? keyAt : null };
+  }
+  const socket = !!s.clickMount && pinFits([x, y]);
+  const keyAt = [x, y + d.keyY];
+  const key = socket && keyFits(keyAt);
+  return { x, y, pins: socket ? [[x, y]] : [], socket, key, keyAt: key ? keyAt : null };
+}
+
+// Click pins and key pin of a piece in panel mm: [[x, y, r], ...] with the pins'
+// moat radius and the key pin's radius (for keeping things out of their way).
+export function mountObstacles(s, p, mp = mountPoint(s, p)) {
+  const d = mountDims(s);
+  const out = mp.pins.map(([x, y]) => [p.x + x, p.y + y, d.MOAT_R]);
+  if (mp.keyAt) out.push([p.x + mp.keyAt[0], p.y + mp.keyAt[1], d.KEY_R]);
+  return out;
 }
 
 // Where the number goes on the back: { h, x, y } in the panel frame, or null if it does not fit.
 export function numberPlacement(s, p) {
   const n = String(p.n).length;
   const mp = mountPoint(s, p);
+  if (mp.pins.length > 1) {
+    // two pins: between them, on the side away from the key pin; else below the lower one
+    const d = mountDims(s);
+    const back = backOutline(s, p);
+    const clear = (x, y, w, h) => {
+      const corners = [[x - w / 2, y - h / 2], [x + w / 2, y - h / 2], [x + w / 2, y + h / 2], [x - w / 2, y + h / 2]];
+      if (!corners.every(([a, b]) => pointInPolygon(a, b, back) && edgeDistance(a, b, back) >= 1)) return false;
+      const rd = (px, py) => Math.hypot(Math.max(0, Math.abs(px - x) - w / 2), Math.max(0, Math.abs(py - y) - h / 2));
+      return mp.pins.every(([px, py]) => rd(px, py) >= d.GROOVE_R + 1) && (!mp.keyAt || rd(...mp.keyAt) >= d.KEYHOLE_R + 1);
+    };
+    const low = mp.pins[mp.pins.length - 1];
+    for (let h = 8; h >= 2.5; h -= 0.25) {
+      const w = textWidth(n, h);
+      for (const [x, y] of [[mp.x - w / 2 - 1, mp.y], [mp.x, mp.y], [low[0], low[1] - d.GROOVE_R - 1 - h / 2]]) {
+        if (clear(x, y, w, h)) return { h, x, y };
+      }
+    }
+    return null;
+  }
   const back = backOutline(s, p).map(([x, y]) => [x - mp.x, y - mp.y]);
   const Rc = inradius(back) - 1;
   const avoid = mp.socket ? mountDims(s).GROOVE_R + 1 : 0;
@@ -146,15 +192,19 @@ export function numberPlacement(s, p) {
   return null;
 }
 
-// Is the piece solid enough above its socket for the click socket?
-export function socketTooShallow(s, p) {
-  const mp = mountPoint(s, p);
-  if (!mp.socket) return false;
+// How much material is over a socket at (x, y) (panel frame, relative to the piece centre)
+export function socketCover(s, p, x, y) {
   const zb = baseThickness(s);
   // a snapped tip may sit lower at a corner: count with the lowest
   const dz = p.snap ? Math.min(0, ...p.snap.map((d) => (d ? d[2] : 0))) : 0;
-  const top = Math.max(bladeTopZ(s, p, p.x + mp.x, p.y + mp.y) + dz, zb);
-  return top - mountDims(s).SOCK_D < 0.8;
+  return Math.max(bladeTopZ(s, p, p.x + x, p.y + y) + dz, zb);
+}
+const pinTooShallow = (s, p, [x, y]) => socketCover(s, p, x, y) - mountDims(s).SOCK_D < 0.8;
+
+// Is the piece solid enough above its sockets for the click sockets?
+export function socketTooShallow(s, p) {
+  const mp = mountPoint(s, p);
+  return mp.socket && mp.pins.some((pin) => pinTooShallow(s, p, pin));
 }
 
 // One piece as a single solid in its lean frame (as it lies on the plate).
@@ -169,19 +219,21 @@ export function pieceSolid(W, s, p) {
     const mp = mountPoint(s, p);
     if (mp.socket) {
       const d = mountDims(s);
-      const at = (m, dz = 0, dy = 0) => k(m.translate([mp.x, mp.y + dy, dz]));
-      // thin piece: add a small solid boss so the socket cannot break through the front
-      if (!p.noBoss && socketTooShallow(s, p)) { // p.noBoss: the user switched the boss off
-        man = k(man.add(toLean(at(k(W.Manifold.cylinder(d.SOCK_D + 0.9, d.GROOVE_R + 1.2, d.GROOVE_R + 0.6, 40))))));
+      for (const pin of mp.pins) {
+        const at = (m, dz = 0) => k(m.translate([pin[0], pin[1], dz]));
+        // thin piece: add a small solid boss so the socket cannot break through the front
+        if (!p.noBoss && pinTooShallow(s, p, pin)) { // p.noBoss: the user switched the boss off
+          man = k(man.add(toLean(at(k(W.Manifold.cylinder(d.SOCK_D + 0.9, d.GROOVE_R + 1.2, d.GROOVE_R + 0.6, 40))))));
+        }
+        cuts.push(at(k(W.Manifold.cylinder(d.SOCK_D + 0.05, d.SOCK_R, d.SOCK_R, 40)), -0.05));
+        cuts.push(at(k(W.Manifold.cylinder(d.G1 - d.G0, d.GROOVE_R, d.GROOVE_R, 40)), d.G0));
+        const cone = d.GROOVE_R - d.SOCK_R;
+        cuts.push(at(k(W.Manifold.cylinder(cone + 0.001, d.SOCK_R, d.GROOVE_R, 40)), d.G0 - cone));
+        // the socket mouth: a small lead-in that guides the pin in
+        const ch = d.MOUTH;
+        cuts.push(at(k(W.Manifold.cylinder(ch, d.SOCK_R + ch, d.SOCK_R, 40)), -0.001));
       }
-      cuts.push(at(k(W.Manifold.cylinder(d.SOCK_D + 0.05, d.SOCK_R, d.SOCK_R, 40)), -0.05));
-      cuts.push(at(k(W.Manifold.cylinder(d.G1 - d.G0, d.GROOVE_R, d.GROOVE_R, 40)), d.G0));
-      const cone = d.GROOVE_R - d.SOCK_R;
-      cuts.push(at(k(W.Manifold.cylinder(cone + 0.001, d.SOCK_R, d.GROOVE_R, 40)), d.G0 - cone));
-      // the socket mouth: a small lead-in that guides the pin in
-      const ch = d.MOUTH;
-      cuts.push(at(k(W.Manifold.cylinder(ch, d.SOCK_R + ch, d.SOCK_R, 40)), -0.001));
-      if (mp.key) cuts.push(at(k(W.Manifold.cylinder(d.KEYHOLE_D + 0.05, d.KEYHOLE_R, d.KEYHOLE_R, 24)), -0.05, d.keyY));
+      if (mp.keyAt) cuts.push(k(k(W.Manifold.cylinder(d.KEYHOLE_D + 0.05, d.KEYHOLE_R, d.KEYHOLE_R, 24)).translate([mp.keyAt[0], mp.keyAt[1], -0.05])));
     }
     if (s.backNumbers) {
       const pl = numberPlacement(s, p);

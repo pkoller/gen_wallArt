@@ -117,7 +117,8 @@ export function fitSockets(S) {
     let raise = 0;
     for (const p of thin) {
       const mp = mountPoint(s, p);
-      const frac = (bladeTopZ(s, p, p.x + mp.x, p.y + mp.y) - zb) / p.h; // cover per mm of height
+      const top = Math.min(...mp.pins.map(([x, y]) => bladeTopZ(s, p, p.x + x, p.y + y)));
+      const frac = (top - zb) / p.h; // cover per mm of height (over the thinnest socket)
       raise = Math.max(raise, frac > 0.02 ? (need - zb) / frac - p.h : Infinity);
     }
     if (raise <= 20) {
