@@ -260,7 +260,8 @@ const pause = () => new Promise((r) => setTimeout(r, 0));
 const pad = (n) => String(n).padStart(2, '0');
 
 // W: manifold wasm (null = plain meshes). tiles: { plan, sections, polygons } or null.
-export async function buildKit(W, s, layout, tiles, onProgress = () => {}) {
+// renders: [{ name, blob }] pictures of the finished panel, added as they are
+export async function buildKit(W, s, layout, tiles, onProgress = () => {}, renders = []) {
   const plates = packPlates(s, layout);
   const zip = new JSZip();
   const solid = W && (s.backNumbers || s.clickMount);
@@ -324,9 +325,11 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}) {
   }
   const { image, ...settings } = s;
   zip.file('project.json', JSON.stringify(settings, null, 2));
+  for (const r of renders) zip.file(r.name, r.blob);
   const est = estimate(s, layout, tiles ? tiles.sections : null, tiles ? tiles.holes : null);
   const lines = [
     'gen_wallArt print kit',
+    ...(renders.length ? [`Pictures of the finished panel: ${renders.map((r) => r.name).join(', ')}`] : []),
     `Panel: ${s.width} x ${s.height} mm, ${s.shape}, ${layout.pieces.length} pieces`,
     `Plates: ${plateNo}`,
     ...plates.map((p, i) => `  plate ${i + 1}: colour ${p.color + 1} (${colourLabel(p.hex)}), ${p.items.length} pieces`),

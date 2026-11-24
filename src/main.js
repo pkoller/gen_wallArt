@@ -1203,6 +1203,50 @@ function thumbnail() {
   return null;
 }
 
+// Big JPEG renders of the finished panel for the print kit, without the person:
+// straight from the front, and from the side at a low angle so the blades' depth
+// shows. Same off-screen trick as thumbnail().
+function renderShots() {
+  const src = renderer.domElement;
+  if (!src.width || !src.height) return Promise.resolve([]);
+  const W = 2400, H = 1800;
+  const size = renderer.getSize(new THREE.Vector2()), ratio = renderer.getPixelRatio();
+  const hide = group.children.filter((m) => m.userData.human || m === highlightMesh);
+  const floorWas = floor.visible;
+  const tan = Math.tan((35 * Math.PI) / 360);
+  const d = Math.max(artHalf / tan, artHalf / (tan * (W / H))) * 1.12;
+  const a = (58 * Math.PI) / 180; // side view: 58 degrees round from the front
+  const views = [
+    ['render_front.jpg', [0, -d * 0.04, d]],
+    ['render_side.jpg', [d * 0.8 * Math.sin(a), d * 0.1, d * 0.8 * Math.cos(a)], [artHalf * 0.12, 0, 0]],
+  ];
+  const canvases = [];
+  try {
+    hide.forEach((m) => { m.visible = false; });
+    floor.visible = false;
+    renderer.setPixelRatio(1);
+    renderer.setSize(W, H, false);
+    for (const [name, pos, look = [0, 0, 0]] of views) {
+      const cam = new THREE.PerspectiveCamera(35, W / H, 1, 20000);
+      cam.position.set(...pos);
+      cam.lookAt(...look); // the side view looks a bit past the centre, so the panel sits in the middle
+      renderer.render(scene, cam);
+      const c = document.createElement('canvas');
+      c.width = W; c.height = H;
+      c.getContext('2d').drawImage(src, 0, 0, W, H);
+      canvases.push([name, c]);
+    }
+  } catch (e) { console.error(e); } finally {
+    hide.forEach((m) => { m.visible = true; });
+    floor.visible = floorWas;
+    renderer.setPixelRatio(ratio);
+    renderer.setSize(size.x, size.y, false);
+    renderer.render(scene, camera);
+  }
+  return Promise.all(canvases.map(([name, c]) => new Promise((res) => c.toBlob((blob) => res({ name, blob }), 'image/jpeg', 0.9))))
+    .then((list) => list.filter((r) => r.blob));
+}
+
 // Saving or downloading: the blades and the wall tiles are always on, so the
 // file, the kit and the preview picture all show the whole design.
 function showWholeDesign() {
@@ -1218,7 +1262,8 @@ document.getElementById('exportKit').onclick = async () => {
   showWholeDesign();
   busy.hidden = false;
   try {
-    const blob = await buildKit(Wasm, S, layout, tiles, (m) => { busy.textContent = 'Building print kit: ' + m + '…'; });
+    const renders = await renderShots();
+    const blob = await buildKit(Wasm, S, layout, tiles, (m) => { busy.textContent = 'Building print kit: ' + m + '…'; }, renders);
     download(blob, `wallart_${S.width}x${S.height}_${layout.pieces.length}pcs.zip`);
     track('kit');
   } catch (e) { alert(e.message); console.error(e); }
