@@ -76,7 +76,7 @@ function placeKeyhole(s, tiles, connectors, cut) {
   const obstacles = []; // [x, y, r, piece whose click pin this is (or null)]
   for (const p of pieces) {
     const mp = mountPoint(s, p);
-    if (mp.socket && !p.screwAtPin) {
+    if (mp.socket) {
       obstacles.push([p.x + mp.x, p.y + mp.y, d.MOAT_R, p]);
       if (mp.key && d.hasKey) obstacles.push([p.x + mp.x, p.y + mp.y + d.keyY, d.KEY_R, p]);
     }
@@ -167,8 +167,8 @@ const place = (pts, x, y, ang) => {
 
 // Where a wall screw can go under piece p (panel frame, relative to its centre):
 // fully covered by the piece's base and its blade, so it cannot be seen, and
-// clear of the click pin and key pin. On a piece too small for both, the screw
-// takes the pin's place (replacesPin) and that piece is glued. null if no spot.
+// clear of the click pin and key pin. null if there is no such spot (the screw
+// then goes between pieces: a click pin is never given up for a screw).
 function screwSpot(s, p, d, headR) {
   const mp = mountPoint(s, p);
   const base = pieceBase(s, p);
@@ -179,7 +179,7 @@ function screwSpot(s, p, d, headR) {
     (!base || (pointInPolygon(x, y, base) && edgeDistance(x, y, base) >= headR + 0.8));
   if (!mp.socket) {
     // no pin on this piece: the middle is best
-    if (covered(mp.x, mp.y)) return { x: mp.x, y: mp.y, replacesPin: false };
+    if (covered(mp.x, mp.y)) return { x: mp.x, y: mp.y };
   }
   const clear = d.MOAT_R + headR + 1.2;
   for (const r of [clear, clear + 2, clear + 4, clear + 7]) {
@@ -187,10 +187,9 @@ function screwSpot(s, p, d, headR) {
       const a = (deg * Math.PI) / 180;
       const x = mp.x + r * Math.cos(a), y = mp.y + r * Math.sin(a);
       if (mp.key && Math.hypot(x - mp.x, y - mp.y - d.keyY) < d.KEY_R + headR + 1) continue;
-      if (covered(x, y)) return { x, y, replacesPin: false };
+      if (covered(x, y)) return { x, y };
     }
   }
-  if (mp.socket && covered(mp.x, mp.y)) return { x: mp.x, y: mp.y, replacesPin: true };
   return null;
 }
 
@@ -250,7 +249,9 @@ export function planTiles(s, layout) {
   }
   const cellOf = new Map(pieces.map((p) => [p, cellPolygon(s, p)]));
 
-  // screws sit under a piece (hidden by its blade), one per piece at most
+  // screws sit under a piece (hidden by its blade), one per piece at most. A piece
+  // too small for a hidden screw beside its click pin gets one between pieces
+  // instead (on a cell edge or corner): every click pin stays.
   const d = mountDims(s);
   const headR = s.screwDiameter + 0.3;
   // with an edge cut, screws and connectors must stay clear of the cut line
@@ -259,12 +260,38 @@ export function planTiles(s, layout) {
   const inZone = (zone, x, y) => !zone || pointInPolygon(x, y, zone);
   for (const t of tiles) {
     const host = t.pieces.length > 1 ? tileHost(t) : null; // keep the tile-number piece free
+    const pins = [];
+    for (const p of t.pieces) {
+      const mp = mountPoint(s, p);
+      if (!mp.socket) continue;
+      pins.push([p.x + mp.x, p.y + mp.y, d.MOAT_R]);
+      if (mp.key && d.hasKey) pins.push([p.x + mp.x, p.y + mp.y + d.keyY, d.KEY_R]);
+    }
+    const tileCells = t.pieces.map((p) => cellOf.get(p));
+    const onTile = (x, y) => {
+      for (let k = 0; k < 12; k++) {
+        const a = (k * Math.PI) / 6, r = headR + 2;
+        if (!tileCells.some((c) => pointInPolygon(x + r * Math.cos(a), y + r * Math.sin(a), c))) return false;
+      }
+      return true;
+    };
+    const clearOfPins = (x, y) => pins.every(([ox, oy, r]) => Math.hypot(x - ox, y - oy) >= r + headR + 1);
+    const between = (p) => {
+      const cell = cellOf.get(p), n = cell.length, spots = [];
+      for (let i = 0; i < n; i++) { const [ax, ay] = cell[i], [bx, by] = cell[(i + 1) % n]; spots.push([(ax + bx) / 2, (ay + by) / 2]); }
+      spots.push(...cell, ...cell.map(([x, y]) => [(x + p.x) / 2, (y + p.y) / 2]));
+      const ok = spots.find(([x, y]) => onTile(x, y) && clearOfPins(x, y) && inZone(screwZone, x, y));
+      return ok ? { x: ok[0], y: ok[1], piece: p, hidden: false } : null;
+    };
     let cand = t.pieces.filter((p) => p !== host).map((p) => {
       const spot = screwSpot(s, p, d, headR);
-      return spot ? { x: p.x + spot.x, y: p.y + spot.y, piece: p, replacesPin: spot.replacesPin } : null;
+      return spot ? { x: p.x + spot.x, y: p.y + spot.y, piece: p, hidden: true } : between(p);
     }).filter((c) => c && inZone(screwZone, c.x, c.y));
-    // prefer spots that keep every pin
-    if (cand.filter((c) => !c.replacesPin).length >= s.screws) cand = cand.filter((c) => !c.replacesPin);
+    cand.sort((a, b) => b.hidden - a.hidden); // hidden ones win a shared spot
+    // no two screws on the same spot (neighbours share edges and corners)
+    cand = cand.filter((c, i) => !cand.slice(0, i).some((o) => Math.hypot(o.x - c.x, o.y - c.y) < 2 * headR + 2));
+    // prefer hidden spots under a blade
+    if (cand.filter((c) => c.hidden).length >= s.screws) cand = cand.filter((c) => c.hidden);
     const want = Math.min(s.screws, cand.length);
     const pick = [];
     if (want === 1) {
@@ -285,10 +312,7 @@ export function planTiles(s, layout) {
         if (c) pick.push(c);
       }
     }
-    t.screws = pick.map(({ x, y, piece, replacesPin }) => {
-      if (replacesPin) piece.screwAtPin = true; // that piece is glued instead of clicked
-      return { x, y, piece: piece.n, replacesPin };
-    });
+    t.screws = pick.map(({ x, y, piece, hidden }) => ({ x, y, piece: piece.n, hidden }));
   }
 
   // connectors: bow-ties across tile seams, `s.connectors` per pair of tiles
@@ -478,7 +502,7 @@ export function tileSolid(W, s, plan, tile, section, holes = undefined) {
       const key = d.hasKey ? k(W.Manifold.cylinder(d.KEY_H + 0.3, d.KEY_R, d.KEY_R - 0.2, 20).translate([0, d.keyY, -0.3])) : null;
       for (const p of tile.pieces) {
         const mp = mountPoint(s, p);
-        if (!mp.socket || p.screwAtPin || p.keyholeAtPin) continue; // glued: too little left of a cut piece, or a screw / the keyhole is here
+        if (!mp.socket || p.keyholeAtPin) continue; // glued: too little left of a cut piece, or the keyhole is here
         const x = p.x + mp.x, y = p.y + mp.y;
         // 1 mm floor under the moat; over a connector pocket it stays above the pocket
         const nearPocket = pocketShapes.some((poly) => pointInPolygon(x, y, poly) || edgeDistance(x, y, poly) < mr + 0.8);
