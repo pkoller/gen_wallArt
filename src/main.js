@@ -617,6 +617,8 @@ function rebuildScene() {
     sceneExt = Math.max(sceneExt, 2 * ext);
     wall.position.z = -T - S.boardThickness - 12; // board hangs slightly off the wall
   } else wall.position.z = -T - 2;
+  // Wall tiles off (and no board): only the blades, no wall behind them, so they can be seen from the back too
+  wall.visible = S.mount || S.board;
   tileMeshes = [];
   if (tiles) {
     tiles.sections.forEach((cs, i) => {
@@ -632,7 +634,7 @@ function rebuildScene() {
       tileMeshes.push(mesh);
     });
     scheduleTileDetail();
-  } else if (!S.board) addBoard();
+  } else if (!S.board && S.mount) addBoard();
   if (S.showPieces) addPieces();
   // what the camera and the sun must cover
   const half = S.board ? sceneExt / 2 : Math.max(S.width, S.height) / 2;
@@ -1505,7 +1507,8 @@ reqForm.onsubmit = async (e) => {
 // ---------- the design in the URL (share a link; Back / Forward = undo / redo) ----------
 // #v=1&width=650&palette=203a35-527166-…&brands=bambu-esun: only what differs
 // from DEFAULTS. The uploaded photo never goes in (too big).
-const URL_SKIP = ['image'];
+// Wall tiles off is a preview view (blades only), so it never goes in either.
+const URL_SKIP = ['image', 'mount'];
 const isHex = (s) => /^#[0-9a-f]{6}$/i.test(s);
 function designHash(s) {
   const p = new URLSearchParams({ v: '1' });
@@ -1559,6 +1562,7 @@ window.addEventListener('popstate', () => {
   if (!d) return;
   clearTimeout(urlTimer); urlTimer = 0; urlEntryOpen = false;
   if (FIT_KEYS.some((k) => S[k] !== d[k])) requestFit();
+  d.mount = S.mount; // the blades-only view stays as it is
   S = d;
   syncControls(); syncBoardBtn(); schedule();
   clearTimeout(urlTimer); urlTimer = 0; // this entry already holds the design
@@ -1575,7 +1579,7 @@ copyBtn.onclick = async () => {
 };
 
 // autosave settings for this browser (image excluded)
-setInterval(() => { try { localStorage.setItem('wallart', JSON.stringify(S)); } catch {} }, 2000);
+setInterval(() => { try { localStorage.setItem('wallart', JSON.stringify({ ...S, mount: true })); } catch {} }, 2000);
 // First visit: start from the Autumn circles preset. Later visits: the autosaved design.
 const START_PRESET = 'Big Autumn circle';
 const RANDOM_BASE = 'Mountain landscape'; // what Randomize starts from
