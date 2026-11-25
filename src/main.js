@@ -163,7 +163,7 @@ const SECTIONS = [
     { k: 'wallThickness', t: 'range', label: 'Wall thickness (mm)', min: 0.4, max: 3, step: 0.05, show: isPrint },
     { k: 'topBottom', t: 'range', label: 'Top/bottom (mm)', min: 0.2, max: 3, step: 0.05, show: isPrint },
     { k: 'infill', t: 'range', label: 'Infill (%)', min: 0, max: 100, step: 1, show: isPrint },
-    { k: 'plateSize', t: 'select', label: 'Build plate', options: [[256, '256 mm (X1 / P1 / A1)'], [180, '180 mm (A1 mini)'], [320, '320 mm (H2D)']], num: true, show: isPrint },
+    { k: 'plateSize', t: 'mm', label: 'Build plate (mm)', min: 100, max: 500, title: 'Usable bed size of your printer, e.g. 256 (X1 / P1 / A1), 180 (A1 mini), 320 (H2D)', show: isPrint },
     { k: 'plateSpacing', t: 'range', label: 'Spacing on plate (mm)', min: 1, max: 10, step: 0.5, show: isPrint },
   ]],
 ];
@@ -337,6 +337,22 @@ function buildControls() {
           refreshVisibility(); schedule();
         };
         out.onchange = () => { out.value = S[c.k]; };
+      } else if (c.t === 'mm') {
+        // a size typed in mm; only values in range count, the field shows the kept one on leaving it
+        input = document.createElement('input');
+        Object.assign(input, { type: 'number', min: c.min, max: c.max, step: 1, className: 'num', inputMode: 'numeric' });
+        if (c.title) input.title = c.title;
+        const read = () => parseFloat(String(input.value).replace(',', '.'));
+        input.oninput = () => {
+          const v = read();
+          if (!Number.isFinite(v) || v < c.min || v > c.max) return;
+          S[c.k] = v; refreshVisibility(); schedule();
+        };
+        input.onchange = () => {
+          const v = read();
+          if (Number.isFinite(v)) { S[c.k] = Math.min(c.max, Math.max(c.min, v)); schedule(); }
+          input.value = S[c.k];
+        };
       } else if (c.t === 'check') {
         input = document.createElement('input');
         input.type = 'checkbox';
@@ -445,6 +461,7 @@ function syncControls() {
   setActiveBrands(S.brands);
   for (const { c, input, out } of rows) {
     if (c.t === 'select') input.value = String(S[c.k]);
+    else if (c.t === 'mm') input.value = S[c.k];
     else if (c.t === 'range') { input.value = S[c.k]; out.value = S[c.k]; }
     else if (c.t === 'check') input.checked = !!S[c.k];
     else if (c.t === 'color') input.value = S[c.k];
