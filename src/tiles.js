@@ -546,7 +546,9 @@ export function tileHoles(W, s, plan, tile, section) {
 
 // Full tile solid in panel coordinates, z = 0 at the wall.
 // holes: the tile's lightweight windows (from tileHoles) or null.
-export function tileSolid(W, s, plan, tile, section, holes = undefined) {
+// preview: pins and key pins as plain cubes where they stand (the real click pin
+// with its moat, bore and slots is heavy: only the export builds it)
+export function tileSolid(W, s, plan, tile, section, holes = undefined, preview = false) {
   const k = scope();
   try {
     const d = mountDims(s);
@@ -558,7 +560,15 @@ export function tileSolid(W, s, plan, tile, section, holes = undefined) {
       if (holes === undefined) win.delete();
     }
     const adds = [];
-    if (s.clickMount) {
+    if (s.clickMount && preview) {
+      const pin = k(W.Manifold.cube([2 * d.PIN_R, 2 * d.PIN_R, d.PIN_H], true).translate([0, 0, T + d.PIN_H / 2]));
+      const key = d.hasKey ? k(W.Manifold.cube([2 * d.KEY_R, 2 * d.KEY_R, d.KEY_H], true).translate([0, 0, T + d.KEY_H / 2])) : null;
+      for (const p of tile.pieces) {
+        const mp = mountPoint(s, p);
+        for (const [px, py] of mp.pins) adds.push(k(pin.translate([p.x + px, p.y + py, 0])));
+        if (key && mp.keyAt) adds.push(k(key.translate([p.x + mp.keyAt[0], p.y + mp.keyAt[1], 0])));
+      }
+    } else if (s.clickMount) {
       // The click pin: a hollow sleeve with a barb, split into four springy fingers.
       // It stands in a moat in the tile, so the fingers start deep down and are
       // long enough to bend without breaking. Round fillets where the sleeve meets

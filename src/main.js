@@ -656,7 +656,7 @@ function geometryFrom(m, dz = 0) {
   return g;
 }
 
-// Full tile detail (pins, key pins, screw countersinks, pockets) as printed.
+// Tile detail (screw countersinks, pockets, numbers; pins as plain cubes).
 // It is heavier, so it is built tile by tile once editing has paused.
 let detailTimer = null;
 function scheduleTileDetail() {
@@ -670,7 +670,7 @@ async function buildTileDetail() {
     await new Promise((r) => setTimeout(r, 0));
     if (tiles !== job || !tileMeshes[i]) return; // the design changed meanwhile
     try {
-      const { mesh } = tileSolid(Wasm, S, job.plan, job.plan.tiles[i], job.sections[i], job.holes[i]);
+      const { mesh } = tileSolid(Wasm, S, job.plan, job.plan.tiles[i], job.sections[i], job.holes[i], true);
       const g = geometryFrom(mesh, -S.tileThickness);
       tileMeshes[i].geometry.dispose();
       tileMeshes[i].geometry = g;
