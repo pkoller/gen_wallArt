@@ -195,6 +195,8 @@ const OBSOLETE = ['tipSnap', 'gravity', 'bladeShape', 'bladeSides', 'starInner',
 function withoutObsolete(o) {
   const out = { ...o };
   for (const k of OBSOLETE) delete out[k];
+  // Show blades and Wall tiles are preview views: every design comes in with both on
+  delete out.mount; delete out.showPieces;
   // made before the lean had its own centre: radial, converge and swirl used the surface centre
   if (!('dirCenterX' in out) && ['radial', 'converge', 'swirl'].includes(out.dirPattern)) {
     out.dirCenterX = out.centerX || 0;
@@ -1505,8 +1507,8 @@ reqForm.onsubmit = async (e) => {
 // ---------- the design in the URL (share a link; Back / Forward = undo / redo) ----------
 // #v=1&width=650&palette=203a35-527166-…&brands=bambu-esun: only what differs
 // from DEFAULTS. The uploaded photo never goes in (too big).
-// Wall tiles off is a preview view (blades only), so it never goes in either.
-const URL_SKIP = ['image', 'mount'];
+// Show blades and Wall tiles are preview views, so they never go in either.
+const URL_SKIP = ['image', 'mount', 'showPieces'];
 const isHex = (s) => /^#[0-9a-f]{6}$/i.test(s);
 function designHash(s) {
   const p = new URLSearchParams({ v: '1' });
@@ -1560,7 +1562,7 @@ window.addEventListener('popstate', () => {
   if (!d) return;
   clearTimeout(urlTimer); urlTimer = 0; urlEntryOpen = false;
   if (FIT_KEYS.some((k) => S[k] !== d[k])) requestFit();
-  d.mount = S.mount; // the blades-only view stays as it is
+  d.mount = S.mount; d.showPieces = S.showPieces; // the preview views stay as they are
   S = d;
   syncControls(); syncBoardBtn(); schedule();
   clearTimeout(urlTimer); urlTimer = 0; // this entry already holds the design
@@ -1577,7 +1579,7 @@ copyBtn.onclick = async () => {
 };
 
 // autosave settings for this browser (image excluded)
-setInterval(() => { try { localStorage.setItem('wallart', JSON.stringify({ ...S, mount: true })); } catch {} }, 2000);
+setInterval(() => { try { localStorage.setItem('wallart', JSON.stringify({ ...S, mount: true, showPieces: true })); } catch {} }, 2000);
 // First visit: start from the Autumn circles preset. Later visits: the autosaved design.
 const START_PRESET = 'Big Autumn circle';
 const RANDOM_BASE = 'Mountain landscape'; // what Randomize starts from
