@@ -692,5 +692,12 @@ export const BRANDS = {
     ["Bambu Lab PLA Basic","Bronze","#847d48","glossy"],
     ["Bambu Lab PLA Matte","Latte Brown","#d3b7a7","matte"],
     ["Bambu Lab PETG Basic","Dark Brown","#4f2c1d","glossy"],
+    ["Bambu Lab PLA Matte","Dark Blue","#042f56","matte"],
+    ["Bambu Lab PLA Basic","Blue","#0a2989","glossy"],
+    ["Bambu Lab PLA Basic","Cobalt Blue","#0056b8","glossy"],
+    ["Bambu Lab PLA Silk+","Baby Blue","#a8c6ee","silk"],
+    ["Bambu Lab PLA Basic","Turquoise","#00b1b7","glossy"],
+    ["Bambu Lab PLA Translucent","Teal","#009fa1","translucent"],
+    ["Bambu Lab PLA Matte","Sky Blue","#56b7e6","matte"],
   ] },
 };
