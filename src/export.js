@@ -3,7 +3,7 @@ import { pieceMesh, pieceParts, meshVolume } from './geometry.js';
 import { colourLabel } from './filaments.js';
 import { shapeOutline, bladeFootprint, pieceBase } from './layout.js';
 import { baseOutline, baseThickness } from './shapes.js';
-import { pieceSolid } from './csg.js';
+import { pieceSolid, mountPoint } from './csg.js';
 import { tileSolid, connectorSolid, bowtieOutline, keyholeSVG } from './tiles.js';
 import { boardTemplate } from './template.js';
 
@@ -260,8 +260,9 @@ const pause = () => new Promise((r) => setTimeout(r, 0));
 const pad = (n) => String(n).padStart(2, '0');
 
 // W: manifold wasm (null = plain meshes). tiles: { plan, sections, polygons } or null.
-// renders: [{ name, blob }] pictures of the finished panel, added as they are
-export async function buildKit(W, s, layout, tiles, onProgress = () => {}, renders = []) {
+// renders: [{ name, blob }] pictures of the finished panel, added as they are.
+// warnings: the design's open warnings as plain text (README lists them, or nothing).
+export async function buildKit(W, s, layout, tiles, onProgress = () => {}, renders = [], warnings = []) {
   const plates = packPlates(s, layout);
   const zip = new JSZip();
   const solid = W && (s.backNumbers || s.clickMount);
@@ -282,7 +283,8 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
     zip.file(name + '.svg', plateSVG(s, pl, layout.R));
   }
 
-  const tileLines = [];
+  const piecePlates = plateNo;
+  let tileCount = 0, connectorCount = 0;
   if (W && tiles) {
     const { plan, sections } = tiles;
     for (let i = 0; i < plan.tiles.length; i++) {
@@ -295,7 +297,7 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
       const w = Math.max(...xs) - minX, h = Math.max(...ys) - minY;
       if (w > s.plateSize - 2 * MARGIN + 0.01 || h > s.plateSize - 2 * MARGIN + 0.01) notes.push(`Tile ${t.n} is ${w.toFixed(0)} x ${h.toFixed(0)} mm and may not fit the plate.`);
       zip.file(`plate_${pad(++plateNo)}_tile${pad(t.n)}.3mf`, await make3MFBlob(model3MF(`Wall tile ${t.n}`, s.tileColor, [{ name: `Tile ${t.n}`, mesh, x: MARGIN - minX, y: MARGIN - minY }])));
-      tileLines.push(`  tile ${t.n}: ${t.pieces.length} pieces, ${t.screws.length} screws, ${w.toFixed(0)} x ${h.toFixed(0)} mm`);
+      tileCount++;
     }
     if (plan.connectors.length) {
       onProgress('Connectors');
@@ -305,6 +307,7 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
       const cols = Math.max(1, Math.floor((s.plateSize - 2 * MARGIN) / kw));
       const rows = Math.max(1, Math.floor((s.plateSize - 2 * MARGIN) / kh));
       const total = plan.connectors.length + 2; // two spares
+      connectorCount = total;
       for (let start = 0; start < total; start += cols * rows) {
         const objects = [];
         for (let k = start; k < Math.min(total, start + cols * rows); k++) {
@@ -327,31 +330,60 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
   zip.file('project.json', JSON.stringify(settings, null, 2));
   for (const r of renders) zip.file(r.name, r.blob);
   const est = estimate(s, layout, tiles ? tiles.sections : null, tiles ? tiles.holes : null);
+  const mat = (MATERIALS[s.material] || MATERIALS.pla).name;
+  // one line per filament: colours 1..n are the blades (as in the plate file
+  // names), the next number is the back plate (tiles and connectors)
+  const range = (a, b) => (a === b ? `plate ${a}` : `plates ${a}-${b}`);
+  const parts = [];
+  for (let c = 0; c < Math.max(1, s.colorCount); c++) {
+    const idx = plates.map((p, i) => (p.color === c ? i + 1 : 0)).filter(Boolean);
+    if (!idx.length) continue;
+    const n = plates.filter((p) => p.color === c).reduce((a, p) => a + p.items.length, 0);
+    const g = est.perColor[c] || 0;
+    parts.push(`  ${n} parts colour ${c + 1} (blades): ${colourLabel(s.palette[c])}, ${g.toFixed(0)} g, ${range(idx[0], idx.at(-1))}`);
+  }
+  if (tileCount) {
+    const n = tileCount + connectorCount;
+    const what = connectorCount ? `${tileCount} tiles + ${connectorCount} connectors` : `${tileCount} tiles`;
+    parts.push(`  ${n} parts colour ${Math.max(1, s.colorCount) + 1} (back plate: ${what}): ${colourLabel(s.tileColor)}, ${est.tileGrams.toFixed(0)} g, ${range(piecePlates + 1, plateNo)}`);
+  }
   const lines = [
     'gen_wallArt print kit',
-    ...(renders.length ? [`Pictures of the finished panel: ${renders.map((r) => r.name).join(', ')}`] : []),
-    `Panel: ${s.width} x ${s.height} mm, ${s.shape}, ${layout.pieces.length} pieces`,
-    `Plates: ${plateNo}`,
-    ...plates.map((p, i) => `  plate ${i + 1}: colour ${p.color + 1} (${colourLabel(p.hex)}), ${p.items.length} pieces`),
+    `Panel: ${s.width} x ${s.height} mm, ${s.shape}, ${layout.pieces.length} blades${tileCount ? `, ${tileCount} wall tiles` : ''}, ${plateNo} plates`,
+    ...(renders.length ? [`Pictures: ${renders.map((r) => r.name).join(', ')}`] : []),
+    '', 'Parts', ...parts,
+    `  Filament: about ${est.grams.toFixed(0)} g ${mat} in all (${est.metres.toFixed(0)} m of 1.75 mm) at ${s.wallThickness} mm walls, ${s.topBottom} mm top/bottom, ${s.infill} % infill`,
   ];
-  if (tileLines.length) lines.push(`Wall tiles (colour ${colourLabel(s.tileColor)}):`, ...tileLines, `  connectors: ${tiles.plan.connectors.length} (+2 spares)`);
-  const mat = (MATERIALS[s.material] || MATERIALS.pla).name;
-  lines.push(`Filament estimate: ${est.grams.toFixed(0)} g ${mat} (${est.metres.toFixed(0)} m of 1.75 mm), at ${s.wallThickness} mm walls, ${s.topBottom} mm top/bottom, ${s.infill} % infill`,
-    ...est.perColor.map((g, i) => g > 0 ? `  colour ${i + 1} (${colourLabel(s.palette[i])}): ${g.toFixed(0)} g` : '').filter(Boolean),
-    ...(est.tileGrams > 0 ? [`  wall tiles (${colourLabel(s.tileColor)}): ${est.tileGrams.toFixed(0)} g (pins and connectors not included)`] : []),
-    '  Match these settings in your slicer for the estimate to hold.', '', 'Printing',
+  // warnings: the open ones from the designer plus anything the export ran into;
+  // no section at all when there are none
+  const allWarnings = [...warnings, ...notes];
+  if (allWarnings.length) lines.push('', 'Warnings', ...allWarnings.map((w) => '- ' + w));
+  lines.push('', 'Printing',
     '- Open each .3mf in Bambu Studio, load the matching filament, slice and print.',
     '- The .svg next to each piece plate shows which numbered piece is where.');
   if (s.backNumbers) lines.push('- Every piece has its number recessed into its back, readable from behind; the top of the number points up the wall.');
-  if (tileLines.length) {
+  if (tileCount) {
+    // how the pieces go on: two pins from 50 mm up, one below; pieces without a
+    // socket are glued, pieces without room for the key pin can go on turned round
+    const mps = s.clickMount ? layout.pieces.map((p) => mountPoint(s, p)) : [];
+    const glued = mps.filter((m) => !m.socket).length;
+    const noKey = mps.filter((m) => m.socket && !m.key).length;
+    const two = mps.some((m) => m.pins.length > 1), one = mps.some((m) => m.pins.length === 1);
+    const pinWord = two && one ? 'its pin(s)' : two ? 'its two pins' : 'its pin';
+    const kh = tiles.plan.keyhole;
+    const where = kh && Math.abs(kh.offCentre) > 1.01 ? `${Math.abs(kh.offCentre).toFixed(0)} mm off centre` : 'top centre';
+    const screws = tiles.plan.tiles.some((t) => t.screws.length);
+    const screwText = `screw each tile to the wall through its countersunk holes (${s.screwDiameter} mm countersunk screws; red circles on the map)`;
     lines.push('', 'Mounting',
       '1. Lay the tiles out face down as on assembly_map.svg (T1 is top left; the tile number is on its back).',
       '2. Press a bow-tie connector into each pair of half pockets on the back where two tiles meet.',
-      tiles?.plan?.keyhole
-        ? `3. Either hang the panel on one nail: the green cross on the map (keyhole on the back of tile T${tiles.plan.keyhole.tile}, top centre); put the nail head through the round opening and let the panel drop onto it. Or, for a heavy panel, screw each tile to the wall through its countersunk holes (${s.screwDiameter} mm countersunk screws; red circles on the map).`
-        : `3. Screw each tile to the wall through its countersunk holes (${s.screwDiameter} mm countersunk screws; red circles on the map).`,
+      kh
+        ? `3. Hang the panel on one nail: the green cross on the map (keyhole on the back of tile T${kh.tile}, ${where}); put the nail head through the round opening and let the panel drop onto it.${screws ? ` Or, for a heavy panel, ${screwText}.` : ''}`
+        : screws ? `3. ${screwText[0].toUpperCase() + screwText.slice(1)}.` : '3. Fix the tiles to the wall or board (the design has no screw holes and no keyhole).',
       s.clickMount
-        ? `4. Click each piece onto its ${s.cell >= 50 ? 'two pins' : 'pin'}${s.backNumbers ? ' (the piece number is engraved on the tile beside them)' : ''}. The small key pin only lets it go on one way round.`
+        ? `4. Click each piece onto ${pinWord}${s.backNumbers ? ' (the piece number is engraved on the tile next to it)' : ''}. The small key pin only lets it go on one way round.`
+          + (noKey ? ` ${noKey} pieces have no room for a key pin: turn them by their number.` : '')
+          + (glued ? ` ${glued} pieces are too small for a pin: glue them on.` : '')
         : `4. Glue each piece onto its place${s.backNumbers ? ' (the piece number is engraved on the tile)' : ''}.`);
   } else {
     lines.push('', 'assembly_map.svg is 1:1 scale: print it tiled or use it as a guide on the backing board.');
@@ -360,12 +392,11 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
     lines.push('', 'Wooden board',
       `- board_template.svg is the board at 1:1 (${tpl.W.toFixed(0)} x ${tpl.H.toFixed(0)} mm, ${s.boardThickness} mm thick). The black line is the cut line.`,
       `- board_template_pages/ holds the same drawing on ${tpl.pages.length} A4 pages (${tpl.rows} rows x ${tpl.cols} columns). Print at 100 % (no "fit to page"), check the 100 mm scale bar, then tape the pages together: the grey strips overlap the next page and the small crosses line up.`,
-      tileLines.length
+      tileCount
         ? '- Tape the template to the board, drill pilot holes at the red crosses, then screw each tile (dashed blue outline) on through its countersunk holes.'
         : '- Tape the template to the board and glue each numbered piece onto its outline.',
       '- The centre lines and the TOP arrow mark the middle and the top of the board.');
   }
-  if (notes.length) lines.push('', 'Notes', ...notes);
   zip.file('README.txt', lines.join('\r\n'));
   onProgress('Compressing');
   return zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });

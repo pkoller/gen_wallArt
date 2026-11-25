@@ -988,6 +988,8 @@ const statsEl = document.getElementById('statsBody');
 const warnOff = { key: '', off: new Set() };
 const designKey = () => JSON.stringify({ ...S, human: 0 }); // the scale figure is not part of the design
 let warnItems = []; // { id, text, cls: 'warn' | 'err', pieces, safety }
+// "1 blade leans" / "2 blades lean"
+const pl = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 function warningItems(L, shallowPieces) {
   const off = (id) => warnOff.off.has(id);
   const byN = new Map(L.pieces.map((p) => [p.n, p]));
@@ -996,19 +998,19 @@ function warningItems(L, shallowPieces) {
   if (list.length) {
     const err = L.overhangWorst > OVERHANG_ERROR;
     items.push({ id: 'overhang', cls: err ? 'err' : 'warn', pieces: list.map((o) => byN.get(o.n)).filter(Boolean),
-      text: `<b>${err ? '⛔ Strong overhangs' : '⚠ Overhangs'}:</b> ${list.length} piece${list.length > 1 ? 's' : ''} lean out more than 45° (worst ${L.overhangWorst.toFixed(1)} mm too far). ${err ? 'They will not print cleanly without supports.' : 'They may need supports.'} Less lean, twist or concavity, or more height, fixes it.` });
+      text: `<b>${err ? '⛔ Strong overhangs' : '⚠ Overhangs'}:</b> ${pl(list.length, 'piece leans', 'pieces lean')} out more than 45° (worst ${L.overhangWorst.toFixed(1)} mm too far). ${list.length > 1 ? 'They' : 'It'} ${err ? 'will not print cleanly without supports.' : 'may need supports.'} Less lean, twist or concavity, or more height, fixes it.` });
   }
   const free = L.pieces.filter((p) => p.overhangsBase);
-  if (free.length) items.push({ id: 'free', cls: 'warn', pieces: free, text: `${free.length} edge blades overhang their trimmed base by more than 45°: print those with supports` });
+  if (free.length) items.push({ id: 'free', cls: 'warn', pieces: free, text: `${pl(free.length, 'edge blade overhangs its', 'edge blades overhang their')} trimmed base by more than 45°: print ${free.length > 1 ? 'those' : 'it'} with supports` });
   if (off('lean') || L.shortened) items.push(off('lean')
-    ? { id: 'lean', cls: 'err', safety: true, pieces: L.pieces.filter((p) => p.leanKept), text: `${L.leanKept} blades keep their full lean and touch a neighbour (no-touch safety off)` }
-    : { id: 'lean', cls: 'warn', safety: true, pieces: L.pieces.filter((p) => p.shortened), text: `${L.shortened} blades lean less so they do not touch a neighbour` });
+    ? { id: 'lean', cls: 'err', safety: true, pieces: L.pieces.filter((p) => p.leanKept), text: `${pl(L.leanKept, 'blade keeps its full lean and touches', 'blades keep their full lean and touch')} a neighbour (no-touch safety off)` }
+    : { id: 'lean', cls: 'warn', safety: true, pieces: L.pieces.filter((p) => p.shortened), text: `${pl(L.shortened, 'blade leans less so it does', 'blades lean less so they do')} not touch a neighbour` });
   if (off('twist') || L.untwisted) items.push(off('twist')
-    ? { id: 'twist', cls: 'err', safety: true, pieces: L.pieces.filter((p) => p.twistKept), text: `${L.twistKept} blades keep their full twist and touch a neighbour (no-touch safety off)` }
-    : { id: 'twist', cls: 'warn', safety: true, pieces: L.pieces.filter((p) => p.untwisted), text: `${L.untwisted} blades twist less so they do not touch a neighbour` });
+    ? { id: 'twist', cls: 'err', safety: true, pieces: L.pieces.filter((p) => p.twistKept), text: `${pl(L.twistKept, 'blade keeps its full twist and touches', 'blades keep their full twist and touch')} a neighbour (no-touch safety off)` }
+    : { id: 'twist', cls: 'warn', safety: true, pieces: L.pieces.filter((p) => p.untwisted), text: `${pl(L.untwisted, 'blade twists less so it does', 'blades twist less so they do')} not touch a neighbour` });
   if (shallowPieces.length) items.push(off('boss')
-    ? { id: 'boss', cls: 'err', safety: true, pieces: shallowPieces, text: `${shallowPieces.length} thin pieces get no boss behind the click socket: the socket may show through the front (safety off)` }
-    : { id: 'boss', cls: 'warn', safety: true, pieces: shallowPieces, text: `${shallowPieces.length} thin pieces get a small boss behind the click socket (raise min height to avoid)` });
+    ? { id: 'boss', cls: 'err', safety: true, pieces: shallowPieces, text: `${pl(shallowPieces.length, 'thin piece gets', 'thin pieces get')} no boss behind the click socket: the socket may show through the front (safety off)` }
+    : { id: 'boss', cls: 'warn', safety: true, pieces: shallowPieces, text: `${pl(shallowPieces.length, 'thin piece gets', 'thin pieces get')} a small boss behind the click socket (raise min height to avoid)` });
   // the keyhole never takes a click pin; where the pins leave no room it moves off
   // centre (the panel then hangs crooked on one nail) or is left out
   const plan = tiles && tiles.plan;
@@ -1074,7 +1076,7 @@ function checkTouches(L) {
     if (!nums.size) return;
     const pieces = L.pieces.filter((p) => nums.has(p.n));
     warnItems.unshift({ id: 'touch', cls: 'err', pieces,
-      text: `<b>⛔ Blades touch:</b> ${pieces.length} piece${pieces.length > 1 ? 's' : ''} still touch a neighbour. Less lean or twist, a smaller footprint or a bigger gap fixes it.` });
+      text: `<b>⛔ Blades touch:</b> ${pl(pieces.length, 'piece still touches', 'pieces still touch')} a neighbour. Less lean or twist, a smaller footprint or a bigger gap fixes it.` });
     renderWarnings();
   }, 30);
 }
@@ -1264,7 +1266,12 @@ document.getElementById('exportKit').onclick = async () => {
   busy.hidden = false;
   try {
     const renders = await renderShots();
-    const blob = await buildKit(Wasm, S, layout, tiles, (m) => { busy.textContent = 'Building print kit: ' + m + '…'; }, renders);
+    // the open warnings go into the README: silenced plain ones stay out, a
+    // switched-off safety fix stays in (its text then says what it costs)
+    const plain = (h) => { const d = document.createElement('div'); d.innerHTML = h; return d.textContent.replace(/^[⛔⚠]\s*/u, '').trim(); };
+    const warnings = warnItems.filter((w) => w.safety || !warnOff.off.has(w.id)).map((w) => plain(w.text));
+    if (S.mount && !Wasm) warnings.push('Solid modelling library did not load: tiles and back numbers are off');
+    const blob = await buildKit(Wasm, S, layout, tiles, (m) => { busy.textContent = 'Building print kit: ' + m + '…'; }, renders, warnings);
     download(blob, `wallart_${S.width}x${S.height}_${layout.pieces.length}pcs.zip`);
     track('kit');
   } catch (e) { alert(e.message); console.error(e); }
