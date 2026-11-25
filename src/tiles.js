@@ -484,9 +484,10 @@ export function tileHoles(W, s, plan, tile, section) {
       if (mp.keyAt) {
         const kx = p.x + mp.keyAt[0], ky = p.y + mp.keyAt[1];
         add(k(W.CrossSection.circle(d.KEY_R + spoke, 20).translate([kx, ky])));
-        if (mp.pins.length > 1) { // a spoke from the middle out to the key pin
+        { // a spoke from the middle out to the key pin (it can sit at any angle)
           const mx = p.x + mp.x, my = p.y + mp.y;
-          add(k(W.CrossSection.square([kx - mx, spoke], false).translate([mx, my - spoke / 2])));
+          const len = Math.hypot(kx - mx, ky - my);
+          add(k(k(W.CrossSection.square([len, spoke], false).translate([0, -spoke / 2])).rotate(Math.atan2(ky - my, kx - mx) * 180 / Math.PI).translate([mx, my])));
         }
       }
       win = k(win.subtract(keep));

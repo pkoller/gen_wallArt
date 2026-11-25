@@ -57,7 +57,8 @@ export function mountDims(s) {
     KEY_R: 1.3,
     KEYHOLE_R: 1.3 + c,
   };
-  // The key pin makes each piece fit one way only (wall-up = +y). Its hole stays
+  // The key pin makes each piece fit one way only (anywhere round the pins, see
+  // mountPoint). Its hole stays
   // inside the base plate (the blade may not cover that spot), so it needs a base.
   d.KEYHOLE_D = Math.min(2.4, baseThickness(s) - 0.6);
   d.hasKey = d.KEYHOLE_D >= 0.9;
@@ -155,16 +156,36 @@ export function mountPoint(s, p, shift = p.pinShift) {
   const fits = (px, py, r) => pointInPolygon(px, py, back) && edgeDistance(px, py, back) >= r;
   const pinFits = ([px, py]) => fits(px, py, d.GROOVE_R + 1.2);
   const keyFits = ([px, py]) => d.hasKey && fits(px, py, d.KEYHOLE_R + 0.8);
+  // The key pin can sit anywhere around the pins: any spot off the middle stops a
+  // piece going on turned round. First choice straight up (one pin) or beside
+  // the middle (two pins), then round the circle in 15 degree steps, then closer
+  // in, down to just clear of the moat.
+  const keyMin = Math.max(d.GROOVE_R + d.KEYHOLE_R + 1, d.MOAT_R + d.KEY_R + 0.6);
+  const findKey = (pins, a0) => {
+    if (!d.hasKey) return null;
+    const clearOfPins = ([kx, ky]) => pins.every(([px, py]) => Math.hypot(kx - px, ky - py) >= keyMin - 1e-6);
+    const radii = [d.keyY];
+    for (let r = d.keyY - 1; r > keyMin; r -= 1) radii.push(r);
+    if (keyMin < d.keyY) radii.push(keyMin);
+    const centres = pins.length > 1 ? [[x, y], ...pins] : pins;
+    for (const r of radii) {
+      for (let i = 0; i < 24; i++) {
+        const a = a0 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (Math.PI / 12); // 0, +15, -15, +30, ...
+        for (const [cx, cy] of centres) {
+          const at = [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+          if (clearOfPins(at) && keyFits(at)) return at;
+        }
+      }
+    }
+    return null;
+  };
   if (s.clickMount && twoPins(s)) {
-    // two pins: the key pin goes beside the middle, so a piece turned round does not fit
     const pins = [[x, y + d.pinGap / 2], [x, y - d.pinGap / 2]];
-    const keyAt = [x + d.keyY, y];
-    if (pins.every(pinFits)) return { x, y, pins, socket: true, key: keyFits(keyAt), keyAt: keyFits(keyAt) ? keyAt : null };
+    if (pins.every(pinFits)) { const keyAt = findKey(pins, 0); return { x, y, pins, socket: true, key: !!keyAt, keyAt }; }
   }
   const socket = !!s.clickMount && pinFits([x, y]);
-  const keyAt = [x, y + d.keyY];
-  const key = socket && keyFits(keyAt);
-  return { x, y, pins: socket ? [[x, y]] : [], socket, key, keyAt: key ? keyAt : null };
+  const keyAt = socket ? findKey([[x, y]], Math.PI / 2) : null;
+  return { x, y, pins: socket ? [[x, y]] : [], socket, key: !!keyAt, keyAt };
 }
 
 // Click pins and key pin of a piece in panel mm: [[x, y, r], ...] with the pins'
@@ -199,13 +220,29 @@ export function numberPlacement(s, p) {
     }
     return null;
   }
-  const back = backOutline(s, p).map(([x, y]) => [x - mp.x, y - mp.y]);
+  const d = mountDims(s);
+  const backP = backOutline(s, p);
+  const back = backP.map(([x, y]) => [x - mp.x, y - mp.y]);
   const Rc = inradius(back) - 1;
-  const avoid = mp.socket ? mountDims(s).GROOVE_R + 1 : 0;
+  const avoid = mp.socket ? d.GROOVE_R + 1 : 0;
+  // the key pin can sit anywhere round the pin: keep the number clear of its hole
+  const keyClear = (x, y, w, h) => !mp.keyAt
+    || Math.hypot(Math.max(0, Math.abs(mp.keyAt[0] - x) - w / 2), Math.max(0, Math.abs(mp.keyAt[1] - y) - h / 2)) >= d.KEYHOLE_R + 1;
+  const clear = (x, y, w, h) => {
+    const corners = [[x - w / 2, y - h / 2], [x + w / 2, y - h / 2], [x + w / 2, y + h / 2], [x - w / 2, y + h / 2]];
+    if (!corners.every(([a, b]) => pointInPolygon(a, b, backP) && edgeDistance(a, b, backP) >= 1)) return false;
+    const rd = Math.hypot(Math.max(0, Math.abs(mp.x - x) - w / 2), Math.max(0, Math.abs(mp.y - y) - h / 2));
+    return rd >= avoid && keyClear(x, y, w, h);
+  };
   for (let h = 8; h >= 2.5; h -= 0.25) {
     const w = textWidth(n, h);
     if (mp.socket) {
-      if ((w / 2) ** 2 + (avoid + h) ** 2 <= Rc * Rc) return { h, x: mp.x, y: mp.y - (avoid + h / 2) };
+      const below = [mp.x, mp.y - (avoid + h / 2)];
+      if ((w / 2) ** 2 + (avoid + h) ** 2 <= Rc * Rc && keyClear(...below, w, h)) return { h, x: below[0], y: below[1] };
+      // the key pin is below: above, left or right of the pin instead
+      for (const [x, y] of [[mp.x, mp.y + avoid + h / 2], [mp.x - avoid - w / 2, mp.y], [mp.x + avoid + w / 2, mp.y]]) {
+        if (clear(x, y, w, h)) return { h, x, y };
+      }
     } else if ((w / 2) ** 2 + (h / 2) ** 2 <= Rc * Rc) return { h, x: mp.x, y: mp.y };
   }
   return null;
