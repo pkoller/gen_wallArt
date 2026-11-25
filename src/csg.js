@@ -25,8 +25,9 @@ export function mountDims(s) {
   // The downforce: after the click the fingers stay pressed in by PRELOAD, so the
   // barb's lower 45 degree flank pushes on the matching cone in the socket and
   // pulls the piece down onto the tile. With 0.25 / 0.05 the 7.5 mm pin held the
-  // blade down too weakly (test 6). s.pinBarb / s.pinPreload: test prints only.
-  const PIN_R = 3.75, PIN_H = 4.0, BARB = s.pinBarb ?? 0.35, PRELOAD = s.pinPreload ?? 0.15;
+  // blade down too weakly (test 6), and 0.35 / 0.15 still did not click in well
+  // (test 7): a wider head. s.pinBarb / s.pinPreload: test prints only.
+  const PIN_R = 3.75, PIN_H = 4.0, BARB = s.pinBarb ?? 0.45, PRELOAD = s.pinPreload ?? 0.2;
   const barbZ = PIN_H - 1.1;                     // widest point of the barb above the tile
   const d = {
     PIN_R, PIN_H, BARB, barbZ,
