@@ -29,6 +29,7 @@ export function mountDims(s) {
   // fingers spring out against that cone and pull the piece down onto the tile.
   // (Earlier the groove was narrower than the barb: the tip pushed on the wall,
   // mostly sideways, and held the blade down too weakly, tests 6 to 8.)
+  // PULL 0.2 clicked best in test 9 (0.1 / 0.2 / 0.3 printed).
   // s.pinBarb / s.pinPull: test prints only.
   const PIN_R = 3.75, PIN_H = 4.0, BARB = s.pinBarb ?? 0.45, PULL = s.pinPull ?? 0.2, TIP_GAP = 0.1;
   const barbZ = PIN_H - 1.1;                     // widest point of the barb above the tile
