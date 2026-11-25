@@ -2,7 +2,7 @@
 // Each tile follows the outline of the grid cells it carries, has countersunk
 // screw holes, a click pin under every piece, and bow-tie pockets on the back
 // that join it to its neighbours with printed bow-tie keys.
-import { mountDims, mountPoint, mountObstacles, textSection, textWidth, scope, fromManifold } from './csg.js';
+import { mountDims, mountPoint, mountObstacles, socketTooShallow, textSection, textWidth, scope, fromManifold } from './csg.js';
 import { pointInPolygon, insetConvex, edgeDistance, polygonArea } from './shapes.js';
 import { pieceBase } from './layout.js';
 
@@ -124,6 +124,8 @@ function placeKeyhole(s, tiles, connectors, cut) {
   const pinOK = (p, shift, others) => {
     const was = mountPoint(s, p), mp = mountPoint(s, p, shift);
     if (!mp.socket || mp.key !== was.key || mp.pins.length !== was.pins.length) return false;
+    // moved aside, the socket must still stay inside the blade
+    if (socketTooShallow(s, p, shift) && !socketTooShallow(s, p, null)) return false;
     return mountObstacles(s, p, mp).every(([px, py, pr]) =>
       !screws.some((sc) => Math.hypot(sc.x - px, sc.y - py) < pr + headR + 1) &&
       others.every(([ox, oy, r, q]) => q === p || Math.hypot(ox - px, oy - py) >= pr + r + 1));

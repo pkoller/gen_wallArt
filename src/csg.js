@@ -327,8 +327,8 @@ export function socketCover(s, p, x, y) {
 const pinTooShallow = (s, p, [x, y]) => socketCover(s, p, x, y) - mountDims(s).SOCK_D < 0.8 || !socketInBlade(s, p, x, y);
 
 // Is the piece solid enough above its sockets for the click sockets?
-export function socketTooShallow(s, p) {
-  const mp = mountPoint(s, p);
+export function socketTooShallow(s, p, shift = p.pinShift) {
+  const mp = mountPoint(s, p, shift);
   return mp.socket && mp.pins.some((pin) => pinTooShallow(s, p, pin));
 }
 
