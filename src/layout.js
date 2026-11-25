@@ -230,24 +230,28 @@ export function apexPoint(p) {
 }
 
 export function bladeTopZ(s, q, X, Y) {
+  const t = bladeTopLevel(s, q, X, Y);
+  return t < 0 ? -Infinity : baseThickness(s) + profile(s, t) * q.h;
+}
+// The loft level t (0..1) of the blade's top over a panel point, -1 when off the blade.
+export function bladeTopLevel(s, q, X, Y) {
   const foot = q.foot;
   const dx = X - q.x, dy = Y - q.y;
-  if (Math.hypot(dx, dy) > q.extR + 0.01) return -Infinity;
+  if (Math.hypot(dx, dy) > q.extR + 0.01) return -1;
   const c = Math.cos(-q.theta), sn = Math.sin(-q.theta);
   const lx = dx * c - dy * sn, ly = dx * sn + dy * c;
-  const zb = baseThickness(s);
   const STEPS = 10;
   for (let k = STEPS; k >= 0; k--) {
     const t = k / STEPS;
     const sc = 1 - t * (1 - s.tipCut);
     const [qcx, qcy] = q.lc || [0, 0];
     const lean = leanAt(s, t) * q.L;
-    if (sc < 1e-3) { if (Math.hypot(lx - qcx - lean, ly - qcy) < 0.5) return zb + profile(s, t) * q.h; continue; }
+    if (sc < 1e-3) { if (Math.hypot(lx - qcx - lean, ly - qcy) < 0.5) return t; continue; }
     const px = (lx - qcx - lean) / sc, py = (ly - qcy) / sc;
     const a = -q.twist * t, c2 = Math.cos(a), s2 = Math.sin(a);
-    if (pointInPolygon(qcx + px * c2 - py * s2, qcy + px * s2 + py * c2, foot)) return zb + profile(s, t) * q.h;
+    if (pointInPolygon(qcx + px * c2 - py * s2, qcy + px * s2 + py * c2, foot)) return t;
   }
-  return -Infinity;
+  return -1;
 }
 
 // Edge cut: check the (twisted, curved) loft level by level against the cut line

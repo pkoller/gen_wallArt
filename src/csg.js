@@ -2,7 +2,7 @@
 // number recessed into its back and the click socket cut in.
 import { pieceParts } from './geometry.js';
 import { baseThickness, pointInPolygon, edgeDistance } from './shapes.js';
-import { bladeTopZ, pieceBase } from './layout.js';
+import { bladeTopLevel, profile, pieceBase } from './layout.js';
 
 const MANIFOLD_URL = 'https://cdn.jsdelivr.net/npm/manifold-3d@2.5.1/manifold.js';
 let loading = null;
@@ -283,9 +283,13 @@ export function numberPlacement(s, p) {
 // How much material is over a socket at (x, y) (panel frame, relative to the piece centre)
 export function socketCover(s, p, x, y) {
   const zb = baseThickness(s);
-  // a snapped tip may sit lower at a corner: count with the lowest
+  // a snapped tip may sit lower at a corner: count with the lowest, but only as
+  // far as it reaches down to this level (the snap fades in from 0 at the base
+  // to full at the tip; counting it in full made tall blades look too thin)
+  const t = bladeTopLevel(s, p, p.x + x, p.y + y);
+  if (t < 0) return zb;
   const dz = p.snap ? Math.min(0, ...p.snap.map((d) => (d ? d[2] : 0))) : 0;
-  return Math.max(bladeTopZ(s, p, p.x + x, p.y + y) + dz, zb);
+  return Math.max(zb + profile(s, t) * p.h + dz * t, zb);
 }
 const pinTooShallow = (s, p, [x, y]) => socketCover(s, p, x, y) - mountDims(s).SOCK_D < 0.8;
 
