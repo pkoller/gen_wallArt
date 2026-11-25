@@ -1,6 +1,6 @@
 // Plate packing, 3MF writer, SVG maps and the print-kit zip.
 import { pieceMesh, pieceParts, meshVolume } from './geometry.js';
-import { colourLabel } from './filaments.js';
+import { colourLabel, filamentFor } from './filaments.js';
 import { shapeOutline, bladeFootprint, pieceBase } from './layout.js';
 import { baseOutline, baseThickness } from './shapes.js';
 import { pieceSolid, mountPoint } from './csg.js';
@@ -179,6 +179,72 @@ async function make3MFBlob(modelXml) {
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
 }
 
+// ---------- one Bambu Studio project per filament colour ----------
+// src/bambu-a1.json: Bambu Studio's own project settings for the Bambu Lab A1
+// 0.4 nozzle, 0.20mm Standard @BBL A1, Bambu PLA Basic @BBL A1 (system presets
+// resolved with all their inherits/includes). Bambu Studio will not open a
+// project without them; it switches to the user's printer if asked.
+const BAMBU_BED = 256;
+let bambuProfile = null;
+async function loadBambuProfile() {
+  if (!bambuProfile) bambuProfile = fetch(new URL('./bambu-a1.json', import.meta.url)).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))));
+  return bambuProfile;
+}
+const xmlEsc = (t) => String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
+// plates: [{ name, objects: [{ name, mesh, x, y }] }] -> 3MF bytes. Each kit plate
+// becomes a plate of the project (laid out the way Bambu Studio lays out plates).
+// Plain core 3MF with the colour as a material, so Windows 3D Builder opens it too.
+async function bambuProject(title, hex, plates, profile) {
+  const n = plates.length, root = Math.sqrt(n), cols = root > Math.round(root) ? Math.round(root) + 1 : Math.round(root);
+  const stride = BAMBU_BED * 1.2;
+  const color = hex.toUpperCase();
+  const res = [], items = [], cfgObjects = [], cfgPlates = [];
+  let id = 2, ident = 1000;
+  plates.forEach((pl, pi) => {
+    const ox = (pi % cols) * stride, oy = -Math.floor(pi / cols) * stride;
+    const ids = [];
+    for (const o of pl.objects) {
+      const vs = o.mesh.verts.map((v) => `<vertex x="${f3(v[0])}" y="${f3(v[1])}" z="${f3(v[2])}"/>`).join('');
+      const ts = o.mesh.tris.map((tr) => `<triangle v1="${tr[0]}" v2="${tr[1]}" v3="${tr[2]}"/>`).join('');
+      res.push(`<object id="${id}" type="model" name="${xmlEsc(o.name)}" pid="1" pindex="0"><mesh><vertices>${vs}</vertices><triangles>${ts}</triangles></mesh></object>`);
+      items.push(`<item objectid="${id}" transform="1 0 0 0 1 0 0 0 1 ${f3(o.x + ox)} ${f3(o.y + oy)} 0" printable="1"/>`);
+      cfgObjects.push(`  <object id="${id}">\n    <metadata key="name" value="${xmlEsc(o.name)}"/>\n    <metadata key="extruder" value="1"/>\n  </object>`);
+      ids.push(id++);
+    }
+    cfgPlates.push(`  <plate>\n    <metadata key="plater_id" value="${pi + 1}"/>\n    <metadata key="plater_name" value="${xmlEsc(pl.name)}"/>\n    <metadata key="locked" value="false"/>\n`
+      + ids.map((oid) => `    <model_instance>\n      <metadata key="object_id" value="${oid}"/>\n      <metadata key="instance_id" value="0"/>\n      <metadata key="identify_id" value="${ident++}"/>\n    </model_instance>\n`).join('')
+      + '  </plate>');
+  });
+  const model = `<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021">
+<metadata name="Application">BambuStudio-01.10.00.00</metadata>
+<metadata name="BambuStudio:3mfVersion">1</metadata>
+<metadata name="Title">${xmlEsc(title)}</metadata>
+<resources>
+<basematerials id="1"><base name="${xmlEsc(title)}" displaycolor="${color}FF"/></basematerials>
+${res.join('\n')}
+</resources>
+<build>
+${items.join('\n')}
+</build>
+</model>`;
+  const config = `<?xml version="1.0" encoding="UTF-8"?>\n<config>\n${cfgObjects.join('\n')}\n${cfgPlates.join('\n')}\n</config>`;
+  const zip = new JSZip();
+  zip.file('[Content_Types].xml', CONTENT_TYPES.replace('</Types>', '<Default Extension="config" ContentType="text/xml"/>\n</Types>'));
+  zip.file('_rels/.rels', RELS);
+  zip.file('3D/3dmodel.model', model);
+  zip.file('Metadata/model_settings.config', config);
+  zip.file('Metadata/project_settings.config', JSON.stringify({ ...profile, filament_colour: [color] }, null, 4));
+  return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+}
+
+// "Dark Chocolate" -> "DarkChocolate"; unknown colours keep their hex
+function colourFileName(hex) {
+  const f = filamentFor(hex);
+  return (f ? f.colour || f.short || f.name : hex.slice(1)).replace(/[^A-Za-z0-9]+/g, '') || hex.slice(1);
+}
+
 function textColor(hex) {
   const r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16);
   return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? '#111' : '#fff';
@@ -268,6 +334,15 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
   const solid = W && (s.backNumbers || s.clickMount);
   const notes = [];
   let plateNo = 0;
+  // the same plates again, grouped by filament colour (one Bambu project each)
+  const byColour = new Map();
+  const collect = (hex, plateName, objects, part) => {
+    const key = hex.toLowerCase();
+    if (!byColour.has(key)) byColour.set(key, { hex: key, plates: [], parts: new Set() });
+    const g = byColour.get(key);
+    g.plates.push({ name: plateName, objects });
+    g.parts.add(part);
+  };
   for (let i = 0; i < plates.length; i++) {
     const pl = plates[i];
     const name = `plate_${pad(++plateNo)}_colour${pl.color + 1}_${pl.hex.slice(1)}`;
@@ -280,6 +355,7 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
       return { name: 'Piece ' + String(it.piece.n).padStart(4, '0'), mesh, x: it.x, y: it.y };
     });
     zip.file(name + '.3mf', await make3MFBlob(model3MF(`Plate ${plateNo} (colour ${pl.color + 1})`, pl.hex, objects)));
+    collect(pl.hex, name, objects, pl.color);
     zip.file(name + '.svg', plateSVG(s, pl, layout.R));
   }
 
@@ -296,7 +372,10 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
       const minX = Math.min(...xs), minY = Math.min(...ys);
       const w = Math.max(...xs) - minX, h = Math.max(...ys) - minY;
       if (w > s.plateSize - 2 * MARGIN + 0.01 || h > s.plateSize - 2 * MARGIN + 0.01) notes.push(`Tile ${t.n} is ${w.toFixed(0)} x ${h.toFixed(0)} mm and may not fit the plate.`);
-      zip.file(`plate_${pad(++plateNo)}_tile${pad(t.n)}.3mf`, await make3MFBlob(model3MF(`Wall tile ${t.n}`, s.tileColor, [{ name: `Tile ${t.n}`, mesh, x: MARGIN - minX, y: MARGIN - minY }])));
+      const tileObjects = [{ name: `Tile ${t.n}`, mesh, x: MARGIN - minX, y: MARGIN - minY }];
+      const tileName = `plate_${pad(++plateNo)}_tile${pad(t.n)}`;
+      zip.file(tileName + '.3mf', await make3MFBlob(model3MF(`Wall tile ${t.n}`, s.tileColor, tileObjects)));
+      collect(s.tileColor, tileName, tileObjects, 'back');
       tileCount++;
     }
     if (plan.connectors.length) {
@@ -314,8 +393,27 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
           const q = k - start;
           objects.push({ name: `Connector ${k + 1}`, mesh: key, x: MARGIN + kw / 2 + (q % cols) * kw, y: MARGIN + kh / 2 + Math.floor(q / cols) * kh });
         }
-        zip.file(`plate_${pad(++plateNo)}_connectors.3mf`, await make3MFBlob(model3MF('Connectors', s.tileColor, objects)));
+        const connName = `plate_${pad(++plateNo)}_connectors`;
+        zip.file(connName + '.3mf', await make3MFBlob(model3MF('Connectors', s.tileColor, objects)));
+        collect(s.tileColor, connName, objects, 'back');
       }
+    }
+  }
+
+  // combined/: one file per filament colour, every kit plate a plate of it
+  const combined = [];
+  if (byColour.size) {
+    let profile = null;
+    try { profile = await loadBambuProfile(); } catch (e) { notes.push(`The combined files could not be made (Bambu profile did not load: ${e.message || e}).`); }
+    const blades = Math.max(1, s.colorCount);
+    for (const g of profile ? byColour.values() : []) {
+      const nums = [...g.parts].filter((p) => p !== 'back').map((c) => c + 1);
+      const back = g.parts.has('back');
+      const file = (nums.length ? `colour${nums.join('_')}` : `colour${blades + 1}`) + `_${colourFileName(g.hex)}` + (back && nums.length ? '_with_back_plate' : back ? '_back_plate' : '') + '.3mf';
+      onProgress(`Combined file ${combined.length + 1} of ${byColour.size}`);
+      await pause();
+      zip.file('combined/' + file, await bambuProject(`gen_wallArt ${colourLabel(g.hex)}`, g.hex, g.plates, profile));
+      combined.push({ file, plates: g.plates.length, hex: g.hex });
     }
   }
 
@@ -361,6 +459,11 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
   lines.push('', 'Printing',
     '- Open each .3mf in Bambu Studio, load the matching filament, slice and print.',
     '- The .svg next to each piece plate shows which numbered piece is where.');
+  if (combined.length) {
+    lines.push('- combined/ holds the same plates with one file per filament colour (each kit plate is a plate in it):',
+      ...combined.map((c) => `    ${c.file}: ${c.plates} plate${c.plates === 1 ? '' : 's'}, ${colourLabel(c.hex)}`),
+      `  They are Bambu Studio projects for the Bambu Lab A1 0.4 nozzle (0.20mm Standard, PLA Basic${s.plateSize > BAMBU_BED ? `; your plates are ${s.plateSize} mm, larger than its ${BAMBU_BED} mm bed` : ''}). For another printer pick it in Bambu Studio; set the filament to the one you use.`);
+  }
   if (s.backNumbers) lines.push('- Every piece has its number recessed into its back, readable from behind; the top of the number points up the wall.');
   if (tileCount) {
     // how the pieces go on: two pins from 50 mm up, one below; pieces without a
