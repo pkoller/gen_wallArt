@@ -1518,7 +1518,7 @@ copyBtn.onclick = async () => {
 // autosave settings for this browser (image excluded)
 setInterval(() => { try { localStorage.setItem('wallart', JSON.stringify(S)); } catch {} }, 2000);
 // First visit: start from the Autumn circles preset. Later visits: the autosaved design.
-const START_PRESET = 'Autumn circles';
+const START_PRESET = 'Big Autumn circle';
 const RANDOM_BASE = 'Mountain landscape'; // what Randomize starts from
 let saved = null;
 try { saved = JSON.parse(localStorage.getItem('wallart') || 'null'); } catch {}
