@@ -99,7 +99,7 @@ export function randomLook(S, palettes) {
 }
 
 // Safety net after rolling: no piece too thin for its click socket (it would
-// need the small boss behind it). The material over a socket grows with the
+// show through the blade). The material over a socket grows with the
 // blade's height (the blade leaves the socket at the same loft level), so the
 // extra minimum height each thin piece needs is worked out directly and the
 // heights are raised by the largest of those. A piece that would need more

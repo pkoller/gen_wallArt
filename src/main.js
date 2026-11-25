@@ -1003,7 +1003,7 @@ const statsEl = document.getElementById('statsBody');
 // ---------- warnings ----------
 // Every warning is a row in the details box. Hovering a row shows its blades in
 // red. Its tick switches it off for this design: a safety fix stops (blades keep
-// their lean or twist, thin pieces get no boss), a plain warning goes quiet. Any
+// their lean or twist), a plain warning goes quiet. Any
 // change to the design switches them all on again.
 const warnOff = { key: '', off: new Set() };
 const designKey = () => JSON.stringify({ ...S, human: 0 }); // the scale figure is not part of the design
@@ -1028,9 +1028,8 @@ function warningItems(L, shallowPieces) {
   if (off('twist') || L.untwisted) items.push(off('twist')
     ? { id: 'twist', cls: 'err', safety: true, pieces: L.pieces.filter((p) => p.twistKept), text: `${pl(L.twistKept, 'blade keeps its full twist and touches', 'blades keep their full twist and touch')} a neighbour (no-touch safety off)` }
     : { id: 'twist', cls: 'warn', safety: true, pieces: L.pieces.filter((p) => p.untwisted), text: `${pl(L.untwisted, 'blade twists less so it does', 'blades twist less so they do')} not touch a neighbour` });
-  if (shallowPieces.length) items.push(off('boss')
-    ? { id: 'boss', cls: 'err', safety: true, pieces: shallowPieces, text: `${pl(shallowPieces.length, 'thin piece gets', 'thin pieces get')} no boss behind the click socket: the socket may show through the front (safety off)` }
-    : { id: 'boss', cls: 'warn', safety: true, pieces: shallowPieces, text: `${pl(shallowPieces.length, 'thin piece gets', 'thin pieces get')} a small boss behind the click socket (raise min height to avoid)` });
+  if (shallowPieces.length) items.push({ id: 'socket', cls: 'err', pieces: shallowPieces,
+    text: `<b>⛔ Socket shows through:</b> on ${pl(shallowPieces.length, 'piece', 'pieces')} the click socket is too close to the blade's surface and opens out of its top or side. A thicker <b>Base</b>, or a bigger blade over the socket (more <b>Min height</b>, a larger <b>Footprint size</b>, less hollow sides or lean) fixes it.` });
   // the keyhole never takes a click pin; where the pins leave no room it moves off
   // centre (the panel then hangs crooked on one nail) or is left out
   const plan = tiles && tiles.plan;
@@ -1163,7 +1162,6 @@ function regenerate() {
   if (key !== warnOff.key) { warnOff.key = key; warnOff.off.clear(); }
   highlightMesh = null; // the scene is rebuilt below
   layout = buildLayout(S, sampler, { keepLean: warnOff.off.has('lean'), keepTwist: warnOff.off.has('twist') });
-  for (const p of layout.pieces) p.noBoss = warnOff.off.has('boss');
   syncBoardBtn?.();
   if (tiles) { tiles.sections.forEach((cs) => cs.delete()); tiles.holes.forEach((h) => h && h.delete()); tiles = null; }
   if (S.mount && Wasm && layout.pieces.length) {

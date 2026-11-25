@@ -215,7 +215,7 @@ export function mountPoint(s, p, shift = p.pinShift) {
       if (pins.every(pinFits)) { const keyAt = findKey(pins, 0); return { x, y, pins, socket: true, key: !!keyAt, keyAt }; }
     }
   }
-  // one pin; on the base but not inside the blade it still goes in, with a boss (pieceSolid)
+  // one pin; on the base but not inside the blade it still goes in (socketTooShallow warns)
   const socket = !!s.clickMount && pinOnBase([x, y]);
   const keyAt = socket ? findKey([[x, y]], Math.PI / 2) : null;
   return { x, y, pins: socket ? [[x, y]] : [], socket, key: !!keyAt, keyAt };
@@ -346,10 +346,6 @@ export function pieceSolid(W, s, p) {
       const d = mountDims(s);
       for (const pin of mp.pins) {
         const at = (m, dz = 0) => k(m.translate([pin[0], pin[1], dz]));
-        // thin piece: add a small solid boss so the socket cannot break through the front
-        if (!p.noBoss && pinTooShallow(s, p, pin)) { // p.noBoss: the user switched the boss off
-          man = k(man.add(toLean(at(k(W.Manifold.cylinder(d.SOCK_D + 0.9, d.GROOVE_R + 1.2, d.GROOVE_R + 0.6, 40))))));
-        }
         cuts.push(at(k(W.Manifold.cylinder(d.SOCK_D + 0.05, d.SOCK_R, d.SOCK_R, 40)), -0.05));
         cuts.push(at(k(W.Manifold.cylinder(d.G1 - d.G0, d.GROOVE_R, d.GROOVE_R, 40)), d.G0));
         const cone = d.GROOVE_R - d.SOCK_R;
