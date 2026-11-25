@@ -22,13 +22,22 @@ export function mountDims(s) {
   // up by 1.25, with the barb (0.25), the slots and the fit kept: thicker, wider
   // fingers, and longer, so they bend as far with less strain at the root.
   // Fit 0.05 clicked best in test prints.
-  // The downforce: after the click the fingers stay pressed in by PRELOAD, so the
-  // barb's lower 45 degree flank pushes on the matching cone in the socket and
-  // pulls the piece down onto the tile. With 0.25 / 0.05 the 7.5 mm pin held the
-  // blade down too weakly (test 6), and 0.35 / 0.15 still did not click in well
-  // (test 7): a wider head. s.pinBarb / s.pinPreload: test prints only.
-  const PIN_R = 3.75, PIN_H = 4.0, BARB = s.pinBarb ?? 0.45, PRELOAD = s.pinPreload ?? 0.2;
+  // The downforce: the barb's tip has room in the groove (TIP_GAP), so it never
+  // pushes sideways on the groove wall. Only the barb's lower 45 degree flank
+  // touches: the cone under the groove is a little steeper than the flank, so the
+  // two overlap in a triangle, nothing at the bottom and PULL at the tip. The
+  // fingers spring out against that cone and pull the piece down onto the tile.
+  // (Earlier the groove was narrower than the barb: the tip pushed on the wall,
+  // mostly sideways, and held the blade down too weakly, tests 6 to 8.)
+  // s.pinBarb / s.pinPull: test prints only.
+  const PIN_R = 3.75, PIN_H = 4.0, BARB = s.pinBarb ?? 0.45, PULL = s.pinPull ?? 0.2, TIP_GAP = 0.1;
   const barbZ = PIN_H - 1.1;                     // widest point of the barb above the tile
+  const sockR = PIN_R + c * 0.5, grooveR = PIN_R + BARB + TIP_GAP + c * 0.5;
+  // the cone: from the barb's flank where it meets the bore (no overlap) up through
+  // a point PULL above the barb's tip, on out to the groove wall
+  const coneZ0 = barbZ - (PIN_R + BARB - sockR);
+  const slope = (barbZ + PULL - coneZ0) / (PIN_R + BARB - sockR);
+  const g0 = coneZ0 + slope * (grooveR - sockR);
   const d = {
     PIN_R, PIN_H, BARB, barbZ,
     SLOT: 1.0,                                 // two crossing slots: four fingers
@@ -37,13 +46,13 @@ export function mountDims(s) {
     FILLET_IN: 0.6,                            // round fillet in the bottom of the sleeve's bore
     MOAT_R: PIN_R + 1.0 + 0.5,                 // the moat around the pin, into the tile (room for the fillet)
     MOUTH: 0.4,                                // lead-in chamfer at the socket mouth
-    SOCK_R: PIN_R + c * 0.5,                   // socket bore (half the fit clearance: a full one let pieces wobble)
+    SOCK_R: sockR,                             // socket bore (half the fit clearance: a full one let pieces wobble)
     SOCK_D: PIN_H + 0.6,                       // socket depth into the piece (its ceiling prints as a bridge and sags: room for that)
-    GROOVE_R: PIN_R + BARB + c * 0.25 - PRELOAD, // undercut the barb snaps into (the fingers stay pressed: downforce, no wobble)
-    // the groove: straight from the barb's widest point up (G0..G1); below it a 45
-    // degree cone that matches the barb's lower flank, so the piece sits snug (no
-    // axial play) and comes off by sliding over it instead of catching on a step
-    G0: barbZ, G1: barbZ + 0.5,
+    GROOVE_R: grooveR,                         // the groove the barb snaps into (wider than the barb: its tip stays free)
+    PULL, TIP_GAP,
+    // the groove: the pulling cone from CONE_Z0 (at the bore) up to G0 (at the
+    // groove wall), straight up to G1, then a 45 degree top back to the bore
+    CONE_Z0: coneZ0, G0: g0, G1: g0 + 0.35,
     KEY_R: 1.3,
     KEYHOLE_R: 1.3 + c,
   };
@@ -239,7 +248,8 @@ export function pieceSolid(W, s, p) {
         const cone = d.GROOVE_R - d.SOCK_R;
         // the groove's top: a 45 degree cone instead of a flat ring, so it prints without sagging
         cuts.push(at(k(W.Manifold.cylinder(cone + 0.001, d.GROOVE_R, d.SOCK_R, 40)), d.G1 - 0.001));
-        cuts.push(at(k(W.Manifold.cylinder(cone + 0.001, d.SOCK_R, d.GROOVE_R, 40)), d.G0 - cone));
+        // the pulling cone under the groove (a little steeper than the barb's flank)
+        cuts.push(at(k(W.Manifold.cylinder(d.G0 - d.CONE_Z0 + 0.001, d.SOCK_R, d.GROOVE_R, 40)), d.CONE_Z0));
         // the socket mouth: a small lead-in that guides the pin in
         const ch = d.MOUTH;
         cuts.push(at(k(W.Manifold.cylinder(ch, d.SOCK_R + ch, d.SOCK_R, 40)), -0.001));
