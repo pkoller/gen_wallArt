@@ -137,30 +137,51 @@ function backOutline(s, p) {
   return p.foot.map(([x, y]) => [x * c - y * sn, x * sn + y * c]);
 }
 
-// The blade's cross-sections from the base up to just over the socket's depth
-// (panel frame, relative to the piece centre): a socket must stay inside all of
-// them, or it opens out of the blade's side above a thin base.
-const lowCache = new WeakMap();
-function bladeLowSections(s, p) {
-  const hit = lowCache.get(p);
-  if (hit && hit.s === s) return hit.polys;
-  const zb = baseThickness(s), top = mountDims(s).SOCK_D + 0.8;
-  const polys = [];
-  if (p.foot && p.h > 0 && top > zb) {
-    const c = Math.cos(p.theta), sn = Math.sin(p.theta);
-    for (let i = 0; i <= 40; i++) {
-      const t = i / 40;
-      if (i > 0 && zb + profile(s, (i - 1) / 40) * p.h >= top) break;
-      polys.push(p.foot.map((_, k) => { const [x, y] = ringPoint(s, p, t, k); return [x * c - y * sn, x * sn + y * c]; }));
-    }
-  }
-  lowCache.set(p, { s, polys });
-  return polys;
+// Does the click socket stay inside the blade? The socket's real outline (bore,
+// pulling cone, groove, 45 degree top, ceiling) is checked ring by ring against
+// the blade's cross-section at that height, with WALL mm of blade kept round it
+// and over its ceiling. Below the base's top it is in the base (mountPoint keeps
+// it clear of the base's edge). Less than WALL: the socket shows through.
+const WALL = 0.4; // one perimeter of a 0.4 mm nozzle
+function socketRings(d) {
+  const rings = [];
+  for (let z = 0; z < d.CONE_Z0; z += 0.3) rings.push([z, d.SOCK_R]);
+  for (let i = 0; i <= 3; i++) rings.push([d.CONE_Z0 + (d.G0 - d.CONE_Z0) * i / 3, d.SOCK_R + (d.GROOVE_R - d.SOCK_R) * i / 3]);
+  rings.push([(d.G0 + d.G1) / 2, d.GROOVE_R], [d.G1, d.GROOVE_R]);
+  const cone = d.GROOVE_R - d.SOCK_R;
+  for (let i = 1; i <= 3; i++) rings.push([d.G1 + cone * i / 3, d.GROOVE_R - cone * i / 3]);
+  for (let z = d.G1 + cone + 0.3; z < d.SOCK_D; z += 0.3) rings.push([z, d.SOCK_R]);
+  rings.push([d.SOCK_D, d.SOCK_R]);
+  return rings;
 }
-const SIDE_WALL = 0.8; // mm of blade kept round the groove
+// The blade's cross-section at height z (panel frame, relative to the piece
+// centre), or null above its top. A snapped (lowered) tip corner counts as
+// pulling the whole section down by as much as it reaches at that level.
+const sectionCache = new WeakMap();
+function bladeSection(s, p, z) {
+  let c = sectionCache.get(p);
+  if (!c || c.s !== s) { c = { s, at: new Map() }; sectionCache.set(p, c); }
+  const key = z.toFixed(3);
+  if (c.at.has(key)) return c.at.get(key);
+  const zb = baseThickness(s);
+  const dz = p.snap ? Math.min(0, ...p.snap.map((d) => (d ? d[2] : 0))) : 0;
+  const f = (t) => zb + profile(s, t) * p.h + dz * t;
+  let poly = null;
+  if (f(1) >= z) {
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (f(m) < z) lo = m; else hi = m; }
+    const cs = Math.cos(p.theta), sn = Math.sin(p.theta);
+    poly = p.foot.map((_, k) => { const [x, y] = ringPoint(s, p, hi, k); return [x * cs - y * sn, x * sn + y * cs]; });
+  }
+  c.at.set(key, poly);
+  return poly;
+}
 function socketInBlade(s, p, px, py) {
-  const r = mountDims(s).GROOVE_R + SIDE_WALL;
-  return bladeLowSections(s, p).every((poly) => pointInPolygon(px, py, poly) && edgeDistance(px, py, poly) >= r);
+  if (!p.foot || !(p.h > 0)) return true;
+  const d = mountDims(s), zb = baseThickness(s);
+  const holds = (z, r) => { const poly = bladeSection(s, p, z); return !!poly && pointInPolygon(px, py, poly) && edgeDistance(px, py, poly) >= r; };
+  for (const [z, r] of socketRings(d)) if (z > zb && !holds(z, r + WALL)) return false;
+  return holds(Math.max(zb, d.SOCK_D) + WALL, d.SOCK_R); // the ceiling
 }
 
 // Pieces of 50 mm and more hang on two click pins (one above the other: that
@@ -324,7 +345,7 @@ export function socketCover(s, p, x, y) {
   const dz = p.snap ? Math.min(0, ...p.snap.map((d) => (d ? d[2] : 0))) : 0;
   return Math.max(zb + profile(s, t) * p.h + dz * t, zb);
 }
-const pinTooShallow = (s, p, [x, y]) => socketCover(s, p, x, y) - mountDims(s).SOCK_D < 0.8 || !socketInBlade(s, p, x, y);
+const pinTooShallow = (s, p, [x, y]) => !socketInBlade(s, p, x, y);
 
 // Is the piece solid enough above its sockets for the click sockets?
 export function socketTooShallow(s, p, shift = p.pinShift) {
