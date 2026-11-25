@@ -4,7 +4,7 @@ import { DEFAULTS, buildLayout, shapeOutline, OVERHANG_ERROR } from './layout.js
 import { HEIGHT_PATTERNS, DIRECTION_PATTERNS, COLOR_MODES, TWIST_PATTERNS, createImageSampler } from './fields.js';
 import { pieceMesh } from './geometry.js';
 import { packPlates, estimate, buildKit, assemblySVG, MATERIALS } from './export.js';
-import { loadManifold, socketTooShallow, fromManifold } from './csg.js';
+import { loadManifold, socketTooShallow, fromManifold, numberPlacement } from './csg.js';
 import { planTiles, tileSections, tileHoles, tileSolid } from './tiles.js';
 import { BOARD_SHAPES, WOODS, boardMesh, boardContent } from './board.js';
 import { humanFigure } from './human.js';
@@ -38,9 +38,9 @@ const PRESETS = {
   'Autumn circles': { width: 650, height: 350, cell: 25, gap: 0.5, edgeCut: 5, edgeBladesFree: true, base: 4, minHeight: 17, maxHeight: 45, heightFreq: 1.25, spiralArms: 8, heightInvert: true, centerX: 0.39, dirCenterX: 0.39, tipCut: 0.21, smoothTops: true, concavity: 1, reach: 1, bendy: true, colorFreq: 2.5, palette: ['#4d3324', '#b15533', '#ff9016', '#ff9016', '#e4bd68', '#68724d'], brands: ['bambu'], seed: 42, tileThickness: 3, tileColor: '#a6a9aa', boardThickness: 6, boardMargin: 30, wood: 'pine' },
   'Big Autumn circle': { width: 800, gap: 0.5, edgeCut: 5, edgeBladesFree: true, base: 4, minHeight: 19, maxHeight: 76, heightFreq: 1.25, spiralArms: 8, heightInvert: true, centerX: 0.37, dirCenterX: 0.37, tipCut: 0.21, smoothTops: true, concavity: 1, reach: 1, bendy: true, colorFreq: 2.5, palette: ['#4d3324', '#b15533', '#ff9016', '#ff9016', '#e4bd68', '#68724d'], brands: ['bambu'], seed: 42, tileThickness: 3, tileColor: '#ff9016', boardThickness: 6, boardMargin: 30, wood: 'pine' },
   'Mountain landscape': { width: 650, height: 350, grid: 'hex', cell: 25, gap: 0.5, minHeight: 7, maxHeight: 38, heightPattern: 'noise', heightFreq: 1.25, heightInvert: true, centerX: -0.95, tipCut: 0.04, concavity: 0.7, dirPattern: 'downhill', reach: 1.1, colorCount: 4, colorFreq: 2.5, palette: ['#203a35', '#527166', '#a4b39b', '#eee9d9', '#171717', '#ffffff'], seed: 42, tileThickness: 3, tileColor: '#ababab', board: true, boardThickness: 6, boardMargin: 30, wood: 'pine' },
-  'Monochrome flower': { shape: 'oval', width: 450, grid: 'floret', cell: 25, gap: 0.4, edgeCut: 40, edgeBladesFree: true, minHeight: 10, maxHeight: 41, heightFreq: 0.9, heightPhase: 0.92, heightAngle: 214, tipCut: 0.06, concavity: -0.35, twistFreq: 2.1, dirPattern: 'radial', dirFreq: 1, reach: 1.11, colorMode: 'rings', colorCount: 6, colorFreq: 1.8, colorAngle: 228, palette: ['#a8a8a8', '#ffffff', '#707070', '#111111', '#dcdcdc', '#3a3a3a'], seed: 22971, tileThickness: 2.5, tileColor: '#b0b0b0', screws: 4, connectors: 1, lightweight: false, rimWidth: 3.5, spokeWidth: 3.5, boardThickness: 6, boardMargin: 20, wood: 'black', material: 'petg' },
+  'Monochrome flower': { shape: 'oval', width: 450, grid: 'floret', cell: 25, gap: 0.4, edgeCut: 44, edgeBladesFree: true, minHeight: 10, maxHeight: 41, heightFreq: 0.9, heightPhase: 0.92, heightAngle: 214, tipCut: 0.06, concavity: -0.35, twistFreq: 2.1, dirPattern: 'radial', dirFreq: 1, reach: 1.11, colorMode: 'rings', colorCount: 6, colorFreq: 1.8, colorAngle: 228, palette: ['#a8a8a8', '#ffffff', '#707070', '#111111', '#dcdcdc', '#3a3a3a'], seed: 22971, tileThickness: 2.5, tileColor: '#b0b0b0', screws: 4, connectors: 1, lightweight: false, rimWidth: 3.5, spokeWidth: 3.5, boardThickness: 6, boardMargin: 20, wood: 'black', material: 'petg' },
   'Square ring': { width: 640, height: 640, grid: 'square', cell: 35, gap: 0.5, minHeight: 4, maxHeight: 30, heightFreq: 1.05, heightPhase: 0.49, heightAngle: 182, bladeSize: 0.99, tipCut: 0.95, twistPattern: 'noise', twistFreq: 2.1, dirPattern: 'radial', dirTwist: -1.85, dirFreq: 1.3, reach: 0.88, colorFreq: 3.4, colorAngle: 159, palette: ['#2b1b3d', '#7a2e4f', '#d1495b', '#ed7f4f', '#f6c06b', '#fbe7c6'], seed: 22971, tileThickness: 2.9, tileColor: '#bfbbbb', screws: 4, rimWidth: 3.5, spokeWidth: 3.5, boardThickness: 6, boardMargin: 20, wood: 'black' },
-  'Ice ice baby': { shape: 'hexagon', width: 650, height: 350, grid: 'trihex', cell: 25, gap: 0.5, edgeCut: 16, edgeBladesFree: true, base: 2.4, baseSize: 0.92, minHeight: 18, maxHeight: 40, heightPattern: 'spiral', heightFreq: 2.7, heightPhase: 0.52, heightAngle: 164, bladeSize: 0.84, tipCut: 0.44, smoothTops: true, concavity: 0.1, twistAngle: -17, twistPattern: 'angle', twistFreq: 2.05, dirAngle: 227, dirTwist: 1.55, dirFreq: 0.6, reach: 1.15, colorFreq: 2.5, colorAngle: 185, palette: ['#042f56', '#5b6579', '#56b7e6', '#d1d3d5', '#ffffff', '#f55a74'], brands: ['bambu'], seed: 97050, tileThickness: 3, tileColor: '#a6a9aa', board: true, boardShape: 'panel', boardSides: 5, boardThickness: 6, boardMargin: 25 },
+  'Ice ice baby': { shape: 'hexagon', width: 650, height: 350, grid: 'trihex', cell: 25, gap: 0.5, edgeCut: 16, edgeBladesFree: true, base: 2.4, minHeight: 18, maxHeight: 40, heightPattern: 'spiral', heightFreq: 2.7, heightPhase: 0.52, heightAngle: 164, bladeSize: 0.84, tipCut: 0.44, smoothTops: true, concavity: 0.1, twistAngle: -17, twistPattern: 'angle', twistFreq: 2.05, dirAngle: 227, dirTwist: 1.55, dirFreq: 0.6, reach: 1.15, colorFreq: 2.5, colorAngle: 185, palette: ['#042f56', '#5b6579', '#56b7e6', '#d1d3d5', '#ffffff', '#f55a74'], brands: ['bambu'], seed: 97050, tileThickness: 3, tileColor: '#a6a9aa', board: true, boardShape: 'panel', boardSides: 5, boardThickness: 6, boardMargin: 25 },
   'Greenwall': { shape: 'oval', width: 800, height: 500, cell: 35, gap: 0.5, edgeCut: 14, minHeight: 5, maxHeight: 25, heightFreq: 2.5, tipCut: 0.04, concavity: 0.75, dirPattern: 'radial', reach: 1.2, colorMode: 'rings', colorCount: 2, colorFreq: 2.5, palette: ['#03494a', '#0f7173', '#f05d5e', '#f9a387', '#fde8d7', '#272932'], tileThickness: 3, tileColor: '#ababab', board: true, boardThickness: 6, boardMargin: 30, wood: 'pine' },
   'Venom': { shape: 'oval', width: 500, height: 650, gap: 0.5, minHeight: 30, maxHeight: 100, heightPattern: 'noise', heightFreq: 1.35, tipCut: 0.015, concavity: 2.05, dirPattern: 'flow', dirAngle: 270, dirFreq: 0.65, reach: 1.35, colorFreq: 2.5, palette: ['#101014', '#101116', '#2f2f3d', '#050507', '#050507', '#050507'], seed: 19, tileThickness: 3, tileColor: '#050505', boardThickness: 6, boardMargin: 30, wood: 'pine' },
   'Ocean flow': { bladeSize: 1, shape: 'rect', width: 900, height: 450, cell: 50, heightPattern: 'waves', heightFreq: 1.2, heightAngle: 15, dirPattern: 'flow', dirFreq: 1.1, colorMode: 'height', colorCount: 4, palette: ['#0b2545', '#13315c', '#2f6fae', '#e8f1f2', '#1f8a6e', '#232323'], reach: 1.35, minHeight: 4, maxHeight: 30 },
@@ -1021,7 +1021,46 @@ function warningItems(L, shallowPieces) {
     else if (Math.abs(kh.offCentre) > 1.01) items.push({ id: 'keyhole', cls: 'warn', pieces: L.pieces.filter((p) => p.tile === kh.tile),
       text: `The keyhole sits ${Math.abs(kh.offCentre).toFixed(0)} mm off centre (click pins in the way): on one nail the panel hangs slightly crooked, so also use the wall screws` });
   }
+  const nw = numbersWarning(L);
+  if (nw) items.unshift(nw);
   return items;
+}
+// Which pieces get no number on the back. Takes a moment on big designs, so it
+// runs shortly after the design stops changing; the export runs it again.
+const numberCheck = { key: '', missing: [], timer: 0 };
+function numbersWarning(L) {
+  if (numberCheck.key !== designKey() || !numberCheck.missing.length) return null;
+  const m = numberCheck.missing;
+  const byN = new Map(L.pieces.map((p) => [p.n, p]));
+  return { id: 'numbers', cls: 'err', pieces: m.map((n) => byN.get(n)).filter(Boolean),
+    text: `<b>⛔ No back number:</b> ${pl(m.length, 'piece has', 'pieces have')} no room for a number on the back (${m.slice(0, 12).join(', ')}${m.length > 12 ? ', …' : ''}). The print kit cannot be exported like this. A larger base "Size" or another "Edge cut" usually fixes it.` };
+}
+function unnumberedPieces() {
+  return layout.pieces.filter((p) => { try { return !numberPlacement(S, p); } catch { return true; } }).map((p) => p.n);
+}
+function scheduleNumberCheck() {
+  clearTimeout(numberCheck.timer);
+  if (!S.mount || !S.backNumbers || !Wasm) return;
+  const key = designKey();
+  if (numberCheck.key === key) return;
+  numberCheck.timer = setTimeout(() => {
+    if (designKey() !== key) return;
+    numberCheck.key = key;
+    numberCheck.missing = unnumberedPieces();
+    warnItems = warnItems.filter((w) => w.id !== 'numbers');
+    const nw = numbersWarning(layout);
+    if (nw) warnItems.unshift(nw);
+    renderWarnings();
+  }, 400);
+}
+// Why the print kit cannot be exported (every piece needs its number), or ''
+function exportBlocker() {
+  if (!Wasm) return 'The solid modelling library did not load, so the pieces get no numbers. Reload the page and try again.';
+  if (!S.backNumbers) return 'Switch on "Number on back": without numbers nobody can tell where each piece goes.';
+  const missing = unnumberedPieces();
+  numberCheck.key = designKey(); numberCheck.missing = missing;
+  if (missing.length) return `${pl(missing.length, 'piece has', 'pieces have')} no room for a number on the back: ${missing.join(', ')}.\n\nA larger base "Size" or another "Edge cut" usually fixes it.`;
+  return '';
 }
 function renderWarnings() {
   const box = document.getElementById('warnList');
@@ -1143,6 +1182,7 @@ function regenerate() {
     ${S.mount && !Wasm ? '<div class="warn">Solid modelling library did not load: tiles and back numbers are off</div>' : ''}
     <div class="muted">${ms.toFixed(0)} ms</div>`;
   renderWarnings();
+  scheduleNumberCheck();
   if (!mapEl.hidden) showMap();
   checkTouches(layout);
 }
@@ -1264,6 +1304,8 @@ function showWholeDesign() {
 const busy = document.getElementById('busy');
 document.getElementById('exportKit').onclick = async () => {
   showWholeDesign();
+  const blocked = exportBlocker();
+  if (blocked) { warnItems = warnItems.filter((w) => w.id !== 'numbers'); const nw = numbersWarning(layout); if (nw) warnItems.unshift(nw); renderWarnings(); alert('Print kit not exported.\n\n' + blocked); return; }
   busy.hidden = false;
   try {
     const renders = await renderShots();

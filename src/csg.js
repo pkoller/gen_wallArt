@@ -197,6 +197,36 @@ export function mountObstacles(s, p, mp = mountPoint(s, p)) {
   return out;
 }
 
+// Any free spot on the back for a number of n digits: clear of the edge (1 mm),
+// the sockets and the key hole. Largest number first, then nearest to (cx, cy).
+function freeNumberSpot(s, p, mp, n, cx, cy) {
+  const d = mountDims(s);
+  const back = backOutline(s, p);
+  // as deep as the number goes the socket is only its bore and lead-in (the
+  // groove starts deeper): 0.8 mm of wall to that is enough
+  const pinR = d.SOCK_R + d.MOUTH + 0.8;
+  const rd = (x, y, w, h, px, py) => Math.hypot(Math.max(0, Math.abs(px - x) - w / 2), Math.max(0, Math.abs(py - y) - h / 2));
+  const clear = (x, y, w, h) => {
+    const corners = [[x - w / 2, y - h / 2], [x + w / 2, y - h / 2], [x + w / 2, y + h / 2], [x - w / 2, y + h / 2]];
+    if (!corners.every(([a, b]) => pointInPolygon(a, b, back) && edgeDistance(a, b, back) >= 0.8)) return false;
+    return mp.pins.every(([px, py]) => rd(x, y, w, h, px, py) >= pinR) && (!mp.keyAt || rd(x, y, w, h, ...mp.keyAt) >= d.KEYHOLE_R + 0.8);
+  };
+  const xs = back.map((q) => q[0]), ys = back.map((q) => q[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  for (let h = 8; h >= 2.5; h -= 0.25) {
+    const w = textWidth(n, h);
+    let best = null;
+    for (let x = x0 + w / 2; x <= x1 - w / 2; x += 0.5) {
+      for (let y = y0 + h / 2; y <= y1 - h / 2; y += 0.5) {
+        const dist = Math.hypot(x - cx, y - cy);
+        if ((!best || dist < best.dist) && clear(x, y, w, h)) best = { h, x, y, dist };
+      }
+    }
+    if (best) return { h, x: best.x, y: best.y };
+  }
+  return null;
+}
+
 // Where the number goes on the back: { h, x, y } in the panel frame, or null if it does not fit.
 export function numberPlacement(s, p) {
   const n = String(p.n).length;
@@ -218,7 +248,8 @@ export function numberPlacement(s, p) {
         if (clear(x, y, w, h)) return { h, x, y };
       }
     }
-    return null;
+    // none of those spots: anywhere free on the back
+    return freeNumberSpot(s, p, mp, n, mp.x, mp.y);
   }
   const d = mountDims(s);
   const backP = backOutline(s, p);
@@ -245,7 +276,8 @@ export function numberPlacement(s, p) {
       }
     } else if ((w / 2) ** 2 + (h / 2) ** 2 <= Rc * Rc) return { h, x: mp.x, y: mp.y };
   }
-  return null;
+  // none of those spots: anywhere free on the back
+  return freeNumberSpot(s, p, mp, n, mp.x, mp.y);
 }
 
 // How much material is over a socket at (x, y) (panel frame, relative to the piece centre)

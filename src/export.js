@@ -3,7 +3,7 @@ import { pieceMesh, pieceParts, meshVolume } from './geometry.js';
 import { colourLabel, filamentFor } from './filaments.js';
 import { shapeOutline, bladeFootprint, pieceBase } from './layout.js';
 import { baseOutline, baseThickness } from './shapes.js';
-import { pieceSolid, mountPoint } from './csg.js';
+import { pieceSolid, mountPoint, numberPlacement } from './csg.js';
 import { tileSolid, connectorSolid, bowtieOutline, keyholeSVG } from './tiles.js';
 import { boardTemplate } from './template.js';
 
@@ -454,6 +454,9 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
   ];
   // warnings: the open ones from the designer plus anything the export ran into;
   // no section at all when there are none
+  // pieces whose back has no room for a number (only when numbers are cut at all)
+  const unnumbered = solid && s.backNumbers ? layout.pieces.filter((p) => !numberPlacement(s, p)).map((p) => p.n) : [];
+  if (unnumbered.length) notes.push(`${unnumbered.length} piece${unnumbered.length === 1 ? ' has' : 's have'} no room for a number on the back: ${unnumbered.join(', ')}. Find ${unnumbered.length === 1 ? 'it' : 'them'} by the plate .svg.`);
   const allWarnings = [...warnings, ...notes];
   if (allWarnings.length) lines.push('', 'Warnings', ...allWarnings.map((w) => '- ' + w));
   lines.push('', 'Printing',
@@ -464,7 +467,7 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
       ...combined.map((c) => `    ${c.file}: ${c.plates} plate${c.plates === 1 ? '' : 's'}, ${colourLabel(c.hex)}`),
       `  They are Bambu Studio projects for the Bambu Lab A1 0.4 nozzle (0.20mm Standard, PLA Basic${s.plateSize > BAMBU_BED ? `; your plates are ${s.plateSize} mm, larger than its ${BAMBU_BED} mm bed` : ''}). For another printer pick it in Bambu Studio; set the filament to the one you use.`);
   }
-  if (s.backNumbers) lines.push('- Every piece has its number recessed into its back, readable from behind; the top of the number points up the wall.');
+  if (s.backNumbers && solid) lines.push(`- ${unnumbered.length ? 'Every piece but the ones listed under Warnings' : 'Every piece'} has its number recessed into its back, readable from behind; the top of the number points up the wall.`);
   if (tileCount) {
     // how the pieces go on: two pins from 50 mm up, one below; pieces without a
     // socket are glued, pieces without room for the key pin can go on turned round
