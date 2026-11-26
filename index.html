@@ -34,21 +34,18 @@
   <main>
     <div class="toolbar">
       <div class="tabs">
-        <button id="tab3d" class="active">3D</button>
-        <button id="tabMap">Map</button>
-        <button id="fitView" title="Frame the art (and the person) again">Fit view</button>
+        <button id="viewToggle" class="seg" title="Switch between the 3D view and the assembly map"><span id="seg3d" class="on">3D</span><span id="segMap">Map</span></button>
       </div>
       <div class="actions">
         <button id="toggleHuman" title="Show a person next to the art for scale">Human</button>
         <button id="toggleBoard" title="Show the panel mounted on a wooden board">Wood board</button>
+        <button id="exportKit" class="primary">Download print kit</button>
         <label class="btn">Load<input id="loadProject" type="file" accept=".json,application/json" hidden /></label>
         <button id="saveProject">Save</button>
         <button id="screenshot">PNG</button>
-        <button id="exportMap">Assembly map</button>
-        <button id="exportKit" class="primary">Download print kit</button>
       </div>
     </div>
-    <div id="view"><div id="viewTop"><button id="randomize" class="float-btn" title="A whole new random design (width and height stay)">🎲 Randomize</button><button id="histBack" class="float-btn hist-btn" title="Back to the previous design" aria-label="Back" disabled>←</button><button id="histFwd" class="float-btn hist-btn" title="Forward again" aria-label="Forward" hidden>→</button><button id="shareLink" class="float-btn hist-btn" title="Copy a link to this design (an uploaded photo is not included)">🔗 Share</button></div></div>
+    <div id="view"><div id="viewTop"><div class="view-row"><button id="randomize" class="float-btn" title="A whole new random design (width and height stay)">🎲 Randomize</button><button id="histBack" class="float-btn hist-btn" title="Back to the previous design" aria-label="Back" disabled>←</button><button id="histFwd" class="float-btn hist-btn" title="Forward again" aria-label="Forward" hidden>→</button><button id="shareLink" class="float-btn hist-btn" title="Copy a link to this design (an uploaded photo is not included)">🔗 Share</button></div><button id="fitView" class="float-btn" title="Frame the art (and the person) again">⤢ Fit view</button></div></div>
     <div id="map" hidden></div>
     <div id="stats"><button id="statsClose" class="stats-close" title="Hide the details" aria-label="Hide the details">×</button><div id="statsBody"></div></div>
     <button id="statsOpen" class="float-btn stats-open" title="Show pieces, plates, weight">ⓘ Details</button>

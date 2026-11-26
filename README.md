@@ -55,8 +55,8 @@ Everything runs client-side. There is no server, account or build step.
 - **Preview extras:** wooden board (shape, thickness, margin, wood type) and a
   person for scale.
 - **Design in the URL:** every setting that differs from the defaults is kept in
-  the address (`#v=1&width=650&palette=203a35-527166-…`). *Copy link* shares
-  the exact design; the browser's Back / Forward buttons step through earlier
+  the address (`#v=1&width=650&palette=203a35-527166-…`). *Share* copies a link to
+  the exact design; the ← / → buttons next to Randomize (and the browser's) step through earlier
   designs (one step per finished change, not per slider pixel). A link wins over
   the design autosaved in the browser. An uploaded photo is never in the link.
 
@@ -109,7 +109,7 @@ and bump `CACHE`.
 **Visitors:** in the Cloudflare dashboard open the Pages project → Metrics →
 Web Analytics and enable it. Cookieless, no code needed.
 
-**Exports:** every Download print kit, Save, PNG and Assembly map click sends
+**Exports:** every Download print kit, Save and PNG click sends
 the design settings to `functions/api/export.js` (a Pages Function), which
 stores them in a D1 database. Stored per export: time, button, piece count,
 the settings JSON (with `hasImage` instead of the image, and the file name for

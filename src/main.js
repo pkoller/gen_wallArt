@@ -1209,9 +1209,14 @@ function regenerate() {
 // ---------- map view ----------
 const mapEl = document.getElementById('map');
 function showMap() { mapEl.innerHTML = assemblySVG(S, layout, tiles).replace(/width="[^"]+mm" height="[^"]+mm"/, 'width="100%" height="100%"'); }
-document.getElementById('tab3d').onclick = () => { mapEl.hidden = true; setTab('tab3d'); };
-document.getElementById('tabMap').onclick = () => { showMap(); mapEl.hidden = false; setTab('tabMap'); };
-function setTab(id) { for (const t of ['tab3d', 'tabMap']) document.getElementById(t).classList.toggle('active', t === id); }
+// one toggle: 3D view <-> assembly map
+document.getElementById('viewToggle').onclick = () => {
+  const toMap = mapEl.hidden;
+  if (toMap) showMap();
+  mapEl.hidden = !toMap;
+  document.getElementById('seg3d').classList.toggle('on', !toMap);
+  document.getElementById('segMap').classList.toggle('on', toMap);
+};
 
 // ---------- file actions ----------
 function download(blob, name) {
@@ -1338,11 +1343,6 @@ document.getElementById('exportKit').onclick = async () => {
     track('kit');
   } catch (e) { alert(e.message); console.error(e); }
   busy.hidden = true;
-};
-document.getElementById('exportMap').onclick = () => {
-  showWholeDesign();
-  download(new Blob([assemblySVG(S, layout, tiles)], { type: 'image/svg+xml' }), 'assembly_map.svg');
-  track('map');
 };
 document.getElementById('saveProject').onclick = () => {
   showWholeDesign();

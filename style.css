@@ -133,12 +133,17 @@ body.has-cta #stats { max-width: calc(100% - 290px); }
 .dlg-btns { display: flex; justify-content: flex-end; gap: 8px; }
 main { flex: 1; position: relative; display: flex; flex-direction: column; min-width: 0; }
 .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
-.tabs button.active { background: var(--text); color: #fff; border-color: var(--text); }
+.toolbar .seg { display: inline-flex; padding: 2px; gap: 2px; }
+.seg span { padding: 3px 9px; border-radius: 5px; color: var(--muted); }
+.seg span.on { background: var(--text); color: #fff; }
 .actions { display: flex; gap: 6px; flex-wrap: wrap; }
 #view { flex: 1; min-height: 0; position: relative; }
 .float-btn { position: absolute; z-index: 2; background: rgba(255, 255, 255, 0.92); box-shadow: 0 1px 6px rgba(0,0,0,0.14); border-color: transparent; font-weight: 600; }
-#viewTop { position: absolute; z-index: 2; top: 12px; left: 12px; display: flex; gap: 6px; }
+#viewTop { position: absolute; z-index: 2; top: 12px; left: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+#viewTop .view-row { display: flex; gap: 6px; }
 #viewTop .float-btn { position: static; }
+#fitView { padding: 6px 12px; border-radius: 10px; }
+#fitView:hover { background: #fff; border-color: #bbb; }
 #randomize { font-size: 15px; padding: 9px 14px; border-radius: 10px; }
 #randomize:hover, .hist-btn:hover { background: #fff; border-color: #bbb; }
 .hist-btn { font-size: 17px; padding: 6px 13px; border-radius: 10px; }
@@ -180,7 +185,8 @@ body:not(.stats-hidden) .stats-open, body.stats-hidden #stats { display: none; }
   .tabs, .actions { flex-wrap: nowrap; flex: none; display: flex; gap: 5px; }
   .toolbar button, .toolbar .btn { padding: 5px 9px; font-size: 13px; white-space: nowrap; }
   #map { inset: 42px 0 0 0; }
-  #viewTop { top: 8px; left: 8px; }
+  #viewTop { top: 8px; left: 8px; gap: 6px; }
+  #fitView { font-size: 13px; padding: 5px 10px; }
   #randomize { font-size: 14px; padding: 7px 11px; }
   .hist-btn { font-size: 15px; padding: 5px 11px; }
   #shareLink { font-size: 14px; }
