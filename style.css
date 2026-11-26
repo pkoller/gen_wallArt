@@ -128,8 +128,16 @@ main { flex: 1; position: relative; display: flex; flex-direction: column; min-w
 .actions { display: flex; gap: 6px; flex-wrap: wrap; }
 #view { flex: 1; min-height: 0; position: relative; }
 .float-btn { position: absolute; z-index: 2; background: rgba(255, 255, 255, 0.92); box-shadow: 0 1px 6px rgba(0,0,0,0.14); border-color: transparent; font-weight: 600; }
-#randomize { top: 12px; left: 12px; font-size: 15px; padding: 9px 14px; border-radius: 10px; }
-#randomize:hover { background: #fff; border-color: #bbb; }
+#viewTop { position: absolute; z-index: 2; top: 12px; left: 12px; display: flex; gap: 6px; }
+#viewTop .float-btn { position: static; }
+#randomize { font-size: 15px; padding: 9px 14px; border-radius: 10px; }
+#randomize:hover, .hist-btn:hover { background: #fff; border-color: #bbb; }
+/* Back / forward: only in the installed app, which has no browser buttons */
+.hist-btn { display: none; font-size: 17px; padding: 6px 13px; border-radius: 10px; }
+.hist-btn:disabled { opacity: .45; cursor: default; }
+@media (display-mode: standalone), (display-mode: fullscreen), (display-mode: window-controls-overlay) { .hist-btn { display: inline-block; } }
+body.ios-app .hist-btn { display: inline-block; }
+.hist-btn[hidden] { display: none !important; }
 #view canvas { width: 100%; height: 100%; display: block; }
 #map { position: absolute; inset: 53px 0 0 0; background: #fff; padding: 16px; overflow: auto; }
 #map[hidden] { display: none; }
@@ -165,7 +173,9 @@ body:not(.stats-hidden) .stats-open, body.stats-hidden #stats { display: none; }
   .tabs, .actions { flex-wrap: nowrap; flex: none; display: flex; gap: 5px; }
   .toolbar button, .toolbar .btn { padding: 5px 9px; font-size: 13px; white-space: nowrap; }
   #map { inset: 42px 0 0 0; }
-  #randomize { top: 8px; left: 8px; font-size: 14px; padding: 7px 11px; }
+  #viewTop { top: 8px; left: 8px; }
+  #randomize { font-size: 14px; padding: 7px 11px; }
+  .hist-btn { font-size: 15px; padding: 5px 11px; }
   .stats-open { bottom: auto; top: 50px; left: auto; right: 8px; }
   #stats { bottom: auto; top: 98px; max-height: calc(100% - 200px); overflow-y: auto; z-index: 3; }
 }

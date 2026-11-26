@@ -1544,11 +1544,25 @@ function designFromHash(hash) {
 // While a slider is dragged or a number typed, the same history entry is
 // rewritten; the next finished action (change event, click) starts a new one.
 let urlEntryOpen = false, urlTimer = 0;
+// Back / forward buttons for the installed app (no browser buttons there). Each entry
+// carries its position, so the buttons know whether there is a step back or forward.
+let histPos = history.state?.i ?? 0, histMax = histPos;
+try { histMax = Math.max(histPos, Number(sessionStorage.getItem('wallart-histMax')) || 0); } catch {}
+const histBack = document.getElementById('histBack'), histFwd = document.getElementById('histFwd');
+function syncHistBtns() {
+  histBack.disabled = histPos <= 0;
+  histFwd.hidden = histPos >= histMax;
+  try { sessionStorage.setItem('wallart-histMax', String(histMax)); } catch {}
+}
+histBack.onclick = () => { if (histPos > 0) history.back(); };
+histFwd.onclick = () => { if (histPos < histMax) history.forward(); };
+if (navigator.standalone) document.body.classList.add('ios-app');
 function writeURL() {
   clearTimeout(urlTimer); urlTimer = 0;
   const hash = designHash(S);
   if (hash === location.hash) return;
-  history[urlEntryOpen ? 'replaceState' : 'pushState'](null, '', hash);
+  if (urlEntryOpen) history.replaceState({ i: histPos }, '', hash);
+  else { histPos++; histMax = histPos; history.pushState({ i: histPos }, '', hash); syncHistBtns(); } // a new step drops the old forward ones
   urlEntryOpen = true;
 }
 function updateURL() { if (!urlTimer) urlTimer = setTimeout(writeURL, 250); } // browsers limit history calls
@@ -1558,6 +1572,7 @@ document.addEventListener('change', closeURLEntry, true);
 document.addEventListener('click', closeURLEntry, true);
 const FIT_KEYS = ['width', 'height', 'shape', 'human', 'board', 'boardMargin', 'boardShape', 'humanHeight', 'hangHeight'];
 window.addEventListener('popstate', () => {
+  histPos = history.state?.i ?? 0; syncHistBtns();
   const d = designFromHash(location.hash);
   if (!d) return;
   clearTimeout(urlTimer); urlTimer = 0; urlEntryOpen = false;
@@ -1603,7 +1618,8 @@ buildControls();
 try { Wasm = await loadManifold(); } catch (e) { console.warn('manifold-3d failed to load', e); }
 regenerate();
 frameCamera(true);
-history.replaceState(null, '', designHash(S));
+history.replaceState({ i: histPos }, '', designHash(S));
+syncHistBtns();
 
 // Installable app: the service worker keeps the app and its libraries for offline use
 if ('serviceWorker' in navigator) {
