@@ -358,7 +358,7 @@ function buildControls() {
       } else if (c.t === 'check') {
         input = document.createElement('input');
         input.type = 'checkbox';
-        input.onchange = () => { S[c.k] = input.checked; if (c.k === 'human' || c.k === 'board') requestFit(); refreshVisibility(); schedule(); };
+        input.onchange = () => { S[c.k] = input.checked; refreshVisibility(); schedule(); }; // the camera stays where it is
       } else if (c.t === 'palette') {
         input = document.createElement('div');
         input.className = 'palette';
@@ -1380,8 +1380,8 @@ document.getElementById('loadProject').onchange = async (e) => {
 const boardBtn = document.getElementById('toggleBoard');
 const humanBtn = document.getElementById('toggleHuman');
 function syncBoardBtn() { boardBtn.classList.toggle('active', !!S.board); humanBtn.classList.toggle('active', !!S.human); }
-humanBtn.onclick = () => { S.human = !S.human; requestFit(); syncControls(); syncBoardBtn(); schedule(); };
-boardBtn.onclick = () => { S.board = !S.board; requestFit(); syncControls(); syncBoardBtn(); schedule(); };
+humanBtn.onclick = () => { S.human = !S.human; syncControls(); syncBoardBtn(); schedule(); };
+boardBtn.onclick = () => { S.board = !S.board; syncControls(); syncBoardBtn(); schedule(); };
 document.getElementById('fitView').onclick = () => { frameCamera(true); };
 // Randomize: start from the default preset (Mountain landscape) and roll every block (randomize.js). The
 // blocks that are about how it is built and shown stay as they are.
@@ -1580,7 +1580,7 @@ function closeURLEntry() { if (urlTimer) writeURL(); urlEntryOpen = false; }
 // capture phase: runs before the control's own handler, so the finished drag lands in its own entry
 document.addEventListener('change', closeURLEntry, true);
 document.addEventListener('click', closeURLEntry, true);
-const FIT_KEYS = ['width', 'height', 'shape', 'human', 'board', 'boardMargin', 'boardShape', 'humanHeight', 'hangHeight'];
+const FIT_KEYS = ['width', 'height', 'shape', 'boardMargin', 'boardShape', 'humanHeight', 'hangHeight'];
 window.addEventListener('popstate', () => {
   histPos = history.state?.i ?? 0; syncHistBtns();
   const d = designFromHash(location.hash);
