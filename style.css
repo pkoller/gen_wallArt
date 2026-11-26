@@ -224,6 +224,7 @@ body:not(.stats-hidden) .stats-open, body.stats-hidden #stats { display: none; }
 .warn-list li { display: flex; gap: 8px; align-items: flex-start; padding: 6px 9px; border-radius: 7px; line-height: 1.35; cursor: default; }
 .warn-list li.warn { background: #fff4e0; color: #8a4b00; }
 .warn-list li.err { background: #fde8e6; color: #b42318; }
+.warn-list li.big { font-size: 14px; padding: 9px 11px; border: 2px solid #b42318; }
 .warn-list li:hover { outline: 2px solid #ff2a2a; outline-offset: -2px; }
 .warn-list li.off { background: #f1f1f1; color: #777; }
 .warn-list li input { margin: 2px 0 0; flex: none; cursor: pointer; }

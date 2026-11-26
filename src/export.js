@@ -445,20 +445,22 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
     const what = connectorCount ? `${tileCount} tiles + ${connectorCount} connectors` : `${tileCount} tiles`;
     parts.push(`  ${n} parts colour ${Math.max(1, s.colorCount) + 1} (back plate: ${what}): ${colourLabel(s.tileColor)}, ${est.tileGrams.toFixed(0)} g, ${range(piecePlates + 1, plateNo)}`);
   }
+  // warnings first, right at the top of the README: pieces without a back number
+  // (only when numbers are cut at all), then the open ones from the designer and
+  // anything the export ran into; no section at all when there are none
+  const unnumbered = solid && s.backNumbers ? layout.pieces.filter((p) => !numberPlacement(s, p)).map((p) => p.n) : [];
+  const allWarnings = [
+    ...(unnumbered.length ? [`${unnumbered.length} piece${unnumbered.length === 1 ? ' has' : 's have'} no room for a number on the back: ${unnumbered.join(', ')}. Find ${unnumbered.length === 1 ? 'it' : 'them'} by the plate .svg.`] : []),
+    ...warnings, ...notes,
+  ];
   const lines = [
     'gen_wallArt print kit',
+    ...(allWarnings.length ? ['', 'WARNINGS', ...allWarnings.map((w) => '- ' + w), ''] : []),
     `Panel: ${s.width} x ${s.height} mm, ${s.shape}, ${layout.pieces.length} blades${tileCount ? `, ${tileCount} wall tiles` : ''}, ${plateNo} plates`,
     ...(renders.length ? [`Pictures: ${renders.map((r) => r.name).join(', ')}`] : []),
     '', 'Parts', ...parts,
     `  Filament: about ${est.grams.toFixed(0)} g ${mat} in all (${est.metres.toFixed(0)} m of 1.75 mm) at ${s.wallThickness} mm walls, ${s.topBottom} mm top/bottom, ${s.infill} % infill`,
   ];
-  // warnings: the open ones from the designer plus anything the export ran into;
-  // no section at all when there are none
-  // pieces whose back has no room for a number (only when numbers are cut at all)
-  const unnumbered = solid && s.backNumbers ? layout.pieces.filter((p) => !numberPlacement(s, p)).map((p) => p.n) : [];
-  if (unnumbered.length) notes.push(`${unnumbered.length} piece${unnumbered.length === 1 ? ' has' : 's have'} no room for a number on the back: ${unnumbered.join(', ')}. Find ${unnumbered.length === 1 ? 'it' : 'them'} by the plate .svg.`);
-  const allWarnings = [...warnings, ...notes];
-  if (allWarnings.length) lines.push('', 'Warnings', ...allWarnings.map((w) => '- ' + w));
   lines.push('', 'Printing',
     '- Open each .3mf in Bambu Studio, load the matching filament, slice and print.',
     '- The .svg next to each piece plate shows which numbered piece is where.');
@@ -467,7 +469,7 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
       ...combined.map((c) => `    ${c.file}: ${c.plates} plate${c.plates === 1 ? '' : 's'}, ${colourLabel(c.hex)}`),
       `  They are Bambu Studio projects for the Bambu Lab A1 0.4 nozzle (0.20mm Standard, PLA Basic${s.plateSize > BAMBU_BED ? `; your plates are ${s.plateSize} mm, larger than its ${BAMBU_BED} mm bed` : ''}). For another printer pick it in Bambu Studio; set the filament to the one you use.`);
   }
-  if (s.backNumbers && solid) lines.push(`- ${unnumbered.length ? 'Every piece but the ones listed under Warnings' : 'Every piece'} has its number recessed into its back, readable from behind; the top of the number points up the wall.`);
+  if (s.backNumbers && solid) lines.push(`- ${unnumbered.length ? 'Every piece but the ones listed under WARNINGS' : 'Every piece'} has its number recessed into its back, readable from behind; the top of the number points up the wall.`);
   if (tileCount) {
     // how the pieces go on: two pins from 50 mm up, one below; pieces without a
     // socket are glued, pieces without room for the key pin can go on turned round

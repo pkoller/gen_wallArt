@@ -1052,14 +1052,9 @@ function numbersWarning(L) {
   if (numberCheck.key !== designKey() || !numberCheck.missing.length) return null;
   const m = numberCheck.missing;
   const byN = new Map(L.pieces.map((p) => [p.n, p]));
-  const ok = m.length <= MAX_UNNUMBERED;
-  return { id: 'numbers', cls: ok ? 'warn' : 'err', pieces: m.map((n) => byN.get(n)).filter(Boolean),
-    text: `<b>${ok ? '⚠' : '⛔'} No back number:</b> ${pl(m.length, 'piece has', 'pieces have')} no room for a number on the back (${m.slice(0, 12).join(', ')}${m.length > 12 ? ', …' : ''}). ${ok
-      ? 'The print kit still exports: the kit\'s README lists them, find them by the plate .svg.'
-      : `The print kit cannot be exported like this (at most ${MAX_UNNUMBERED} may go without).`} A larger base "Size" or another "Edge cut" usually fixes it.` };
+  return { id: 'numbers', cls: 'err big', pieces: m.map((n) => byN.get(n)).filter(Boolean),
+    text: `<b>⚠ No back number:</b> ${pl(m.length, 'piece has', 'pieces have')} no room for a number on the back (${m.slice(0, 12).join(', ')}${m.length > 12 ? ', …' : ''}). The print kit still exports: its README lists them at the top, find them by the plate .svg. A larger base "Size" or another "Edge cut" usually fixes it.` };
 }
-// how many pieces may go without a back number and the kit still exports
-const MAX_UNNUMBERED = 5;
 function unnumberedPieces() {
   return layout.pieces.filter((p) => { try { return !numberPlacement(S, p); } catch { return true; } }).map((p) => p.n);
 }
@@ -1078,13 +1073,12 @@ function scheduleNumberCheck() {
     renderWarnings();
   }, 400);
 }
-// Why the print kit cannot be exported (at most MAX_UNNUMBERED pieces without a number), or ''
+// Why the print kit cannot be exported, or ''
 function exportBlocker() {
   if (!Wasm) return 'The solid modelling library did not load, so the pieces get no numbers. Reload the page and try again.';
   if (!S.backNumbers) return 'Switch on "Number on back": without numbers nobody can tell where each piece goes.';
-  const missing = unnumberedPieces();
-  numberCheck.key = designKey(); numberCheck.missing = missing;
-  if (missing.length > MAX_UNNUMBERED) return `${pl(missing.length, 'piece has', 'pieces have')} no room for a number on the back: ${missing.join(', ')}.\n\nAt most ${MAX_UNNUMBERED} may go without. A larger base "Size" or another "Edge cut" usually fixes it.`;
+  // pieces without room for a number do not block: they get the big warning
+  numberCheck.key = designKey(); numberCheck.missing = unnumberedPieces();
   return '';
 }
 function renderWarnings() {
