@@ -109,7 +109,7 @@ and bump `CACHE`.
 **Visitors:** in the Cloudflare dashboard open the Pages project → Metrics →
 Web Analytics and enable it. Cookieless, no code needed.
 
-**Exports:** every Download print kit, Save and PNG click sends
+**Exports:** every Download print kit, Save and Screenshot click sends
 the design settings to `functions/api/export.js` (a Pages Function), which
 stores them in a D1 database. Stored per export: time, button, piece count,
 the settings JSON (with `hasImage` instead of the image, and the file name for

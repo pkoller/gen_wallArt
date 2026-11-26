@@ -1406,7 +1406,12 @@ function randomizeBlock(title) {
   if (title === 'Panel' || title === 'Wooden board (preview)') requestFit();
   syncControls(); schedule();
 }
-document.getElementById('screenshot').onclick = () => { showWholeDesign(); renderer.render(scene, camera); renderer.domElement.toBlob((b) => download(b, 'wallart.png')); track('png'); };
+// local date and time for file names, e.g. 2026-11-26_21-12-05
+function timeStamp(d = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`;
+}
+document.getElementById('screenshot').onclick = () => { showWholeDesign(); renderer.render(scene, camera); renderer.domElement.toBlob((b) => download(b, `${suggestFileName(S)}_${timeStamp()}.png`)); track('png'); };
 
 // ---------- Request a print ----------
 // The button only shows when the site has the form set up (functions/api/request.js).
