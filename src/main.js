@@ -42,7 +42,6 @@ const PRESETS = {
   'Monochrome flower': { shape: 'oval', width: 450, grid: 'floret', cell: 25, gap: 0.4, edgeCut: 44, edgeBladesFree: true, minHeight: 10, maxHeight: 41, heightFreq: 0.9, heightPhase: 0.92, heightAngle: 214, tipCut: 0.06, concavity: -0.35, twistFreq: 2.1, dirPattern: 'radial', dirFreq: 1, reach: 1.11, colorMode: 'rings', colorCount: 6, colorFreq: 1.8, colorAngle: 228, palette: ['#a8a8a8', '#ffffff', '#707070', '#111111', '#dcdcdc', '#3a3a3a'], seed: 22971, tileThickness: 2.5, tileColor: '#b0b0b0', screws: 4, connectors: 1, lightweight: false, rimWidth: 3.5, spokeWidth: 3.5, boardThickness: 6, boardMargin: 20, wood: 'black', material: 'petg' },
   'Square ring': { width: 640, height: 640, grid: 'square', cell: 35, gap: 0.5, minHeight: 8, maxHeight: 59, heightFreq: 1.05, heightPhase: 0.49, heightAngle: 182, bladeSize: 0.99, tipCut: 0.95, smoothTops: true, twistPattern: 'noise', twistFreq: 2.1, dirPattern: 'radial', dirTwist: -1.85, dirFreq: 1.3, reach: 0, colorFreq: 3.4, colorAngle: 159, palette: ['#2b1b3d', '#7a2e4f', '#d1495b', '#ed7f4f', '#f6c06b', '#fbe7c6'], seed: 22971, tileThickness: 2.9, tileColor: '#bfbbbb', screws: 4, rimWidth: 3.5, spokeWidth: 3.5, boardThickness: 6, boardMargin: 20, wood: 'black' },
   'Greenwall': { shape: 'oval', width: 800, height: 500, cell: 35, gap: 0.5, edgeCut: 14, minHeight: 5, maxHeight: 25, heightFreq: 2.5, tipCut: 0.04, concavity: 0.75, dirPattern: 'radial', reach: 1.2, colorMode: 'rings', colorCount: 2, colorFreq: 2.5, palette: ['#03494a', '#0f7173', '#f05d5e', '#f9a387', '#fde8d7', '#272932'], tileThickness: 3, tileColor: '#ababab', board: true, boardThickness: 6, boardMargin: 30, wood: 'pine' },
-  'Venom': { shape: 'oval', width: 500, height: 650, gap: 0.5, minHeight: 30, maxHeight: 100, heightPattern: 'noise', heightFreq: 1.35, tipCut: 0.015, concavity: 2.05, dirPattern: 'flow', dirAngle: 270, dirFreq: 0.65, reach: 1.35, colorFreq: 2.5, palette: ['#101014', '#101116', '#2f2f3d', '#050507', '#050507', '#050507'], seed: 19, tileThickness: 3, tileColor: '#050505', boardThickness: 6, boardMargin: 30, wood: 'pine' },
   'Ocean flow': { bladeSize: 1, shape: 'rect', width: 900, height: 450, cell: 50, heightPattern: 'waves', heightFreq: 1.2, heightAngle: 15, dirPattern: 'flow', dirFreq: 1.1, colorMode: 'height', colorCount: 4, palette: ['#0b2545', '#13315c', '#2f6fae', '#e8f1f2', '#1f8a6e', '#232323'], reach: 1.35, minHeight: 4, maxHeight: 30 },
   'Desert flower': { shape: 'arch', width: 4150, height: 1650, grid: 'floret', cell: 100, baseSize: 0.86, minHeight: 10, maxHeight: 54, heightPattern: 'noise', heightFreq: 1.4, dirPattern: 'downhill', reach: 0.9, palette: ['#c97b3c', '#e9c58f', '#f6efe3', '#232323', '#1f8a6e', '#1d3fbf'], tileColor: '#e9c58f' },
   'White lava': { width: 1200, height: 650, grid: 'trihex', cell: 100, gap: 0.5, edgeCut: 22, base: 2.6, baseSize: 0.95, minHeight: 12, maxHeight: 94, heightFreq: 0.6, heightPhase: 0.96, heightAngle: 296, tipCut: 0.04, concavity: 0.55, twistPattern: 'checker', twistFreq: 2.95, dirPattern: 'radial', dirTwist: -1.4, dirFreq: 1.3, reach: 1.03, colorCount: 4, colorFreq: 1.8, colorAngle: 264, palette: ['#545454', '#757575', '#000000', '#a6a9aa', '#d1d3d5', '#ffffff'], brands: ['bambu'], seed: 33402, tileThickness: 3, tileColor: '#ff2b05', boardShape: 'hexagon', boardSides: 5, boardThickness: 6, boardMargin: 50, wood: 'ash' },
@@ -180,14 +179,6 @@ function loadUserPresets() {
 function storeUserPresets(p) {
   try { localStorage.setItem(USER_PRESETS_KEY, JSON.stringify(p)); return true; } catch { return false; }
 }
-// The scale figure turns half venom while the design is exactly the Venom
-// preset; any parameter change (other than the Human / Wood board views) ends it.
-function isVenom() {
-  const want = { ...DEFAULTS, ...PRESETS.Venom };
-  return Object.keys(want).every((k) => k === 'human' || k === 'board' || k === 'image' ||
-    JSON.stringify(S[k]) === JSON.stringify(want[k])) && !imageEl;
-}
-
 // Lean patterns with a centre of their own
 const LEAN_CENTRED = ['radial', 'converge', 'swirl', 'flow'];
 
@@ -693,7 +684,7 @@ function addHuman(half, T) {
   const floorY = Math.min(-S.hangHeight * 10, -half - 100);
   const x = half + 250 + 0.16 * H;                   // a step to the right of the art
   const z = 300;                                     // standing a little in front of the wall
-  for (const m of humanFigure(H, undefined, undefined, isVenom() ? 'venom' : null)) {
+  for (const m of humanFigure(H)) {
     m.position.x += x; m.position.y += floorY; m.position.z += z;
     m.userData.human = true;
     group.add(m);
