@@ -1,7 +1,7 @@
 // Plate packing, 3MF writer, SVG maps and the print-kit zip.
 import { pieceMesh, pieceParts, meshVolume } from './geometry.js';
 import { colourLabel, filamentFor } from './filaments.js';
-import { shapeOutline, bladeFootprint, pieceBase } from './layout.js';
+import { shapeOutline, bladeFootprint, pieceBase, ringPoint } from './layout.js';
 import { baseOutline, baseThickness } from './shapes.js';
 import { pieceSolid, mountPoint, numberPlacement } from './csg.js';
 import { tileSolid, connectorSolid, bowtieOutline, keyholeSVG } from './tiles.js';
@@ -9,7 +9,63 @@ import { boardTemplate } from './template.js';
 
 const MARGIN = 6;         // mm from the plate edge
 
-// Group pieces by colour and pack them onto plates.
+// What a piece covers on the plate (lean frame, as it is printed): the convex
+// hull of its base and of the blade's loft, leaning tip included.
+function plateHull(s, p) {
+  const c = Math.cos(-p.theta), sn = Math.sin(-p.theta);
+  const pts = pieceOutline(s, p).map(([x, y]) => [x * c - y * sn, x * sn + y * c]);
+  if (p.foot) for (let i = 0; i <= 10; i++) for (let k = 0; k < p.foot.length; k++) { const [x, y] = ringPoint(s, p, i / 10, k); pts.push([x, y]); }
+  pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], hi = [];
+  for (const q of pts) { while (lo.length > 1 && cross(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (const q of [...pts].reverse()) { while (hi.length > 1 && cross(hi[hi.length - 2], hi[hi.length - 1], q) <= 0) hi.pop(); hi.push(q); }
+  return lo.slice(0, -1).concat(hi.slice(0, -1));
+}
+
+// Big pieces: each turned to its smallest box (lying flat, any turn prints the
+// same), then shelf by shelf, tallest first. rot: the turn (radians, around the
+// piece origin) the plate applies. Returns lists of items, one per plate.
+function shelfPack(s, list) {
+  const sp = s.plateSpacing;
+  const usable = s.plateSize - 2 * MARGIN;
+  const boxes = list.map((p) => {
+    const hull = plateHull(s, p);
+    let best = null;
+    for (let a = 0; a < 180; a += 3) {
+      const r = (a * Math.PI) / 180, c = Math.cos(r), sn = Math.sin(r);
+      const xs = hull.map(([x, y]) => x * c - y * sn), ys = hull.map(([x, y]) => x * sn + y * c);
+      let b = { rot: r, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+      b.w = b.x1 - b.x0; b.h = b.y1 - b.y0;
+      if (b.w > usable || b.h > usable) continue;
+      const score = b.w * b.h + 0.01 * b.h; // smallest box, then the flatter way round
+      if (!best || score < best.score) { best = b; best.score = score; }
+    }
+    if (!best) throw new Error('Pieces are too large for the plate.');
+    return { piece: p, ...best };
+  });
+  boxes.sort((a, b) => b.h - a.h || a.piece.n - b.piece.n);
+  const plates = []; // { shelves: [{ y, h, x }], used, items }
+  for (const b of boxes) {
+    let placed = false;
+    for (const pl of plates) {
+      for (const sh of pl.shelves) if (b.h <= sh.h + 1e-6 && sh.x + b.w <= usable + 1e-6) { place(pl, sh, b); placed = true; break; }
+      if (placed) break;
+      if (pl.used + b.h <= usable + 1e-6) { const sh = { y: pl.used, h: b.h, x: 0 }; pl.shelves.push(sh); pl.used += b.h + sp; place(pl, sh, b); placed = true; break; }
+    }
+    if (!placed) { const pl = { shelves: [], used: 0, items: [] }; plates.push(pl); const sh = { y: 0, h: b.h, x: 0 }; pl.shelves.push(sh); pl.used = b.h + sp; place(pl, sh, b); }
+  }
+  function place(pl, sh, b) {
+    // origin so the turned box sits at the shelf's next spot, filled from the back-left
+    pl.items.push({ piece: b.piece, rot: b.rot, x: MARGIN + sh.x - b.x0, y: s.plateSize - MARGIN - sh.y - b.y1 });
+    sh.x += b.w + sp;
+  }
+  return plates.map((pl) => pl.items.sort((a, b) => a.piece.n - b.piece.n));
+}
+
+// Group pieces by colour and pack them onto plates: small pieces in a staggered
+// grid of slots (all pointing the same way), big ones by their real outline when
+// that needs fewer plates.
 export function packPlates(s, layout) {
   const plates = [];
   const R = layout.R;
@@ -34,15 +90,21 @@ export function packPlates(s, layout) {
         slots.push([x, s.plateSize - y]); // fill from the back-left
       }
     }
-    if (!slots.length) throw new Error('Pieces are too large for the plate.');
-    let k = 0, plateIdx = 0;
-    while (k < list.length) {
-      const items = [];
-      for (let q = 0; q < slots.length && k < list.length; q++, k++) {
-        items.push({ piece: list[k], x: slots[q][0], y: slots[q][1] });
-      }
-      plates.push({ color: c, hex: s.palette[c], index: ++plateIdx, items });
+    const bySlots = slots.length ? Math.ceil(list.length / slots.length) : Infinity;
+    let groups = null;
+    if (bySlots > 1) {
+      const shelves = shelfPack(s, list);
+      if (shelves.length < bySlots) groups = shelves;
     }
+    if (!groups) {
+      if (!slots.length) throw new Error('Pieces are too large for the plate.');
+      groups = [];
+      for (let k = 0; k < list.length; k += slots.length) {
+        groups.push(list.slice(k, k + slots.length).map((p, q) => ({ piece: p, rot: 0, x: slots[q][0], y: slots[q][1] })));
+      }
+    }
+    let plateIdx = 0;
+    for (const items of groups) plates.push({ color: c, hex: s.palette[c], index: ++plateIdx, items });
   }
   plates.forEach((p, i) => { p.number = i + 1; });
   return plates;
@@ -311,8 +373,9 @@ export function plateSVG(s, plate, R) {
   const fs = Math.max(4, s.cell * 0.22);
   const parts = plate.items.map((it) => {
     const cx = it.x, cy = P - it.y;
-    return `<polygon points="${polyPoints(pieceOutline(s, it.piece), cx, cy, -it.piece.theta)}" fill="${plate.hex}" stroke="#333" stroke-width="0.4"/>` +
-      `<line x1="${f3(cx)}" y1="${f3(cy)}" x2="${f3(cx + Math.max(it.piece.L, it.piece.rho * 0.6))}" y2="${f3(cy)}" stroke="${textColor(plate.hex)}" stroke-opacity="0.5" stroke-width="0.8"/>` +
+    const rot = it.rot || 0, tip = Math.max(it.piece.L, it.piece.rho * 0.6);
+    return `<polygon points="${polyPoints(pieceOutline(s, it.piece), cx, cy, -it.piece.theta + rot)}" fill="${plate.hex}" stroke="#333" stroke-width="0.4"/>` +
+      `<line x1="${f3(cx)}" y1="${f3(cy)}" x2="${f3(cx + tip * Math.cos(rot))}" y2="${f3(cy - tip * Math.sin(rot))}" stroke="${textColor(plate.hex)}" stroke-opacity="0.5" stroke-width="0.8"/>` +
       `<text x="${f3(cx)}" y="${f3(cy + fs * 0.35)}" font-size="${f3(fs)}" text-anchor="middle" fill="${textColor(plate.hex)}" font-family="Arial, sans-serif">${it.piece.n}</text>`;
   });
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${P}mm" height="${P}mm" viewBox="0 0 ${P} ${P}">
@@ -352,6 +415,7 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
       let mesh;
       try { mesh = solid ? pieceSolid(W, s, it.piece) : pieceMesh(s, it.piece, 0); }
       catch (e) { mesh = pieceMesh(s, it.piece, 0); notes.push(`Piece ${it.piece.n}: could not cut number/socket (${e.message || e})`); }
+      if (it.rot) mesh = { verts: mesh.verts.map(([x, y, z]) => [x * Math.cos(it.rot) - y * Math.sin(it.rot), x * Math.sin(it.rot) + y * Math.cos(it.rot), z]), tris: mesh.tris };
       return { name: 'Piece ' + String(it.piece.n).padStart(4, '0'), mesh, x: it.x, y: it.y };
     });
     zip.file(name + '.3mf', await make3MFBlob(model3MF(`Plate ${plateNo} (colour ${pl.color + 1})`, pl.hex, objects)));
