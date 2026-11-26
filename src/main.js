@@ -1581,7 +1581,7 @@ window.addEventListener('popstate', () => {
   syncControls(); syncBoardBtn(); schedule();
   clearTimeout(urlTimer); urlTimer = 0; // this entry already holds the design
 });
-// "Copy link" in the toolbar and "Share" over the view: both copy the link to this design
+// "Share" over the view: copies the link to this design
 async function copyLink(btn) {
   writeURL();
   const label = btn.textContent;
@@ -1591,7 +1591,8 @@ async function copyLink(btn) {
   } catch { prompt('Copy this link:', location.href); }
   setTimeout(() => { btn.textContent = label; }, 1500);
 }
-for (const id of ['copyLink', 'shareLink']) { const b = document.getElementById(id); b.onclick = () => copyLink(b); }
+const shareBtn = document.getElementById('shareLink');
+shareBtn.onclick = () => copyLink(shareBtn);
 
 // autosave settings for this browser (image excluded)
 setInterval(() => { try { localStorage.setItem('wallart', JSON.stringify({ ...S, mount: true, showPieces: true })); } catch {} }, 2000);
