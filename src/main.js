@@ -1544,7 +1544,7 @@ function designFromHash(hash) {
 // While a slider is dragged or a number typed, the same history entry is
 // rewritten; the next finished action (change event, click) starts a new one.
 let urlEntryOpen = false, urlTimer = 0;
-// Back / forward buttons for the installed app (no browser buttons there). Each entry
+// Back / forward buttons (the installed app has no browser buttons). Each entry
 // carries its position, so the buttons know whether there is a step back or forward.
 let histPos = history.state?.i ?? 0, histMax = histPos;
 try { histMax = Math.max(histPos, Number(sessionStorage.getItem('wallart-histMax')) || 0); } catch {}
@@ -1556,7 +1556,6 @@ function syncHistBtns() {
 }
 histBack.onclick = () => { if (histPos > 0) history.back(); };
 histFwd.onclick = () => { if (histPos < histMax) history.forward(); };
-if (navigator.standalone) document.body.classList.add('ios-app');
 function writeURL() {
   clearTimeout(urlTimer); urlTimer = 0;
   const hash = designHash(S);
@@ -1582,16 +1581,17 @@ window.addEventListener('popstate', () => {
   syncControls(); syncBoardBtn(); schedule();
   clearTimeout(urlTimer); urlTimer = 0; // this entry already holds the design
 });
-const copyBtn = document.getElementById('copyLink');
-copyBtn.onclick = async () => {
+// "Copy link" in the toolbar and "Share" over the view: both copy the link to this design
+async function copyLink(btn) {
   writeURL();
-  const label = copyBtn.textContent;
+  const label = btn.textContent;
   try {
     await navigator.clipboard.writeText(location.href);
-    copyBtn.textContent = imageEl ? 'Copied (no photo)' : 'Copied!';
+    btn.textContent = imageEl ? 'Copied (no photo)' : 'Copied!';
   } catch { prompt('Copy this link:', location.href); }
-  setTimeout(() => { copyBtn.textContent = label; }, 1500);
-};
+  setTimeout(() => { btn.textContent = label; }, 1500);
+}
+for (const id of ['copyLink', 'shareLink']) { const b = document.getElementById(id); b.onclick = () => copyLink(b); }
 
 // autosave settings for this browser (image excluded)
 setInterval(() => { try { localStorage.setItem('wallart', JSON.stringify({ ...S, mount: true, showPieces: true })); } catch {} }, 2000);
