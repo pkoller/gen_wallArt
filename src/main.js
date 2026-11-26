@@ -1052,9 +1052,14 @@ function numbersWarning(L) {
   if (numberCheck.key !== designKey() || !numberCheck.missing.length) return null;
   const m = numberCheck.missing;
   const byN = new Map(L.pieces.map((p) => [p.n, p]));
-  return { id: 'numbers', cls: 'err', pieces: m.map((n) => byN.get(n)).filter(Boolean),
-    text: `<b>⛔ No back number:</b> ${pl(m.length, 'piece has', 'pieces have')} no room for a number on the back (${m.slice(0, 12).join(', ')}${m.length > 12 ? ', …' : ''}). The print kit cannot be exported like this. A larger base "Size" or another "Edge cut" usually fixes it.` };
+  const ok = m.length <= MAX_UNNUMBERED;
+  return { id: 'numbers', cls: ok ? 'warn' : 'err', pieces: m.map((n) => byN.get(n)).filter(Boolean),
+    text: `<b>${ok ? '⚠' : '⛔'} No back number:</b> ${pl(m.length, 'piece has', 'pieces have')} no room for a number on the back (${m.slice(0, 12).join(', ')}${m.length > 12 ? ', …' : ''}). ${ok
+      ? 'The print kit still exports: the kit\'s README lists them, find them by the plate .svg.'
+      : `The print kit cannot be exported like this (at most ${MAX_UNNUMBERED} may go without).`} A larger base "Size" or another "Edge cut" usually fixes it.` };
 }
+// how many pieces may go without a back number and the kit still exports
+const MAX_UNNUMBERED = 5;
 function unnumberedPieces() {
   return layout.pieces.filter((p) => { try { return !numberPlacement(S, p); } catch { return true; } }).map((p) => p.n);
 }
@@ -1073,13 +1078,13 @@ function scheduleNumberCheck() {
     renderWarnings();
   }, 400);
 }
-// Why the print kit cannot be exported (every piece needs its number), or ''
+// Why the print kit cannot be exported (at most MAX_UNNUMBERED pieces without a number), or ''
 function exportBlocker() {
   if (!Wasm) return 'The solid modelling library did not load, so the pieces get no numbers. Reload the page and try again.';
   if (!S.backNumbers) return 'Switch on "Number on back": without numbers nobody can tell where each piece goes.';
   const missing = unnumberedPieces();
   numberCheck.key = designKey(); numberCheck.missing = missing;
-  if (missing.length) return `${pl(missing.length, 'piece has', 'pieces have')} no room for a number on the back: ${missing.join(', ')}.\n\nA larger base "Size" or another "Edge cut" usually fixes it.`;
+  if (missing.length > MAX_UNNUMBERED) return `${pl(missing.length, 'piece has', 'pieces have')} no room for a number on the back: ${missing.join(', ')}.\n\nAt most ${MAX_UNNUMBERED} may go without. A larger base "Size" or another "Edge cut" usually fixes it.`;
   return '';
 }
 function renderWarnings() {
@@ -1329,14 +1334,17 @@ const busy = document.getElementById('busy');
 document.getElementById('exportKit').onclick = async () => {
   showWholeDesign();
   const blocked = exportBlocker();
-  if (blocked) { warnItems = warnItems.filter((w) => w.id !== 'numbers'); const nw = numbersWarning(layout); if (nw) warnItems.unshift(nw); renderWarnings(); alert('Print kit not exported.\n\n' + blocked); return; }
+  // show the back-number warning (fresh from the check above) whether or not it blocks
+  warnItems = warnItems.filter((w) => w.id !== 'numbers'); const nw = numbersWarning(layout); if (nw) warnItems.unshift(nw); renderWarnings();
+  if (blocked) { alert('Print kit not exported.\n\n' + blocked); return; }
   busy.hidden = false;
   try {
     const renders = await renderShots();
     // the open warnings go into the README: silenced plain ones stay out, a
     // switched-off safety fix stays in (its text then says what it costs)
     const plain = (h) => { const d = document.createElement('div'); d.innerHTML = h; return d.textContent.replace(/^[⛔⚠]\s*/u, '').trim(); };
-    const warnings = warnItems.filter((w) => w.safety || !warnOff.off.has(w.id)).map((w) => plain(w.text));
+    // (the back-number one stays out: the kit writes its own note on the unnumbered pieces)
+    const warnings = warnItems.filter((w) => w.id !== 'numbers' && (w.safety || !warnOff.off.has(w.id))).map((w) => plain(w.text));
     if (S.mount && !Wasm) warnings.push('Solid modelling library did not load: tiles and back numbers are off');
     const blob = await buildKit(Wasm, S, layout, tiles, (m) => { busy.textContent = 'Building print kit: ' + m + '…'; }, renders, warnings);
     download(blob, `wallart_${S.width}x${S.height}_${layout.pieces.length}pcs.zip`);
