@@ -1331,14 +1331,18 @@ document.getElementById('exportKit').onclick = async () => {
   // show the back-number warning (fresh from the check above) whether or not it blocks
   warnItems = warnItems.filter((w) => w.id !== 'numbers'); const nw = numbersWarning(layout); if (nw) warnItems.unshift(nw); renderWarnings();
   if (blocked) { alert('Print kit not exported.\n\n' + blocked); return; }
+  // the open warnings: silenced plain ones stay out, a switched-off safety fix
+  // stays in (its text then says what it costs)
+  const plain = (h) => { const d = document.createElement('div'); d.innerHTML = h; return d.textContent.replace(/^[⛔⚠]\s*/u, '').trim(); };
+  const open = warnItems.filter((w) => w.safety || !warnOff.off.has(w.id));
+  // shown first: OK builds the kit anyway, Cancel stops
+  if (open.length && !confirm(`${pl(open.length, 'warning', 'warnings')} for this design:\n\n${open.map((w) => '• ' + plain(w.text)).join('\n\n')}\n\nOK builds the print kit anyway (the warnings go at the top of its README).`)) return;
   busy.hidden = false;
   try {
     const renders = await renderShots();
-    // the open warnings go into the README: silenced plain ones stay out, a
-    // switched-off safety fix stays in (its text then says what it costs)
-    const plain = (h) => { const d = document.createElement('div'); d.innerHTML = h; return d.textContent.replace(/^[⛔⚠]\s*/u, '').trim(); };
-    // (the back-number one stays out: the kit writes its own note on the unnumbered pieces)
-    const warnings = warnItems.filter((w) => w.id !== 'numbers' && (w.safety || !warnOff.off.has(w.id))).map((w) => plain(w.text));
+    // the warnings go into the README (the back-number one stays out: the kit
+    // writes its own note on the unnumbered pieces)
+    const warnings = open.filter((w) => w.id !== 'numbers').map((w) => plain(w.text));
     if (S.mount && !Wasm) warnings.push('Solid modelling library did not load: tiles and back numbers are off');
     const blob = await buildKit(Wasm, S, layout, tiles, (m) => { busy.textContent = 'Building print kit: ' + m + '…'; }, renders, warnings);
     download(blob, `wallart_${S.width}x${S.height}_${layout.pieces.length}pcs.zip`);
