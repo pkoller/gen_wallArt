@@ -7,10 +7,17 @@
   --accent: #1d3fbf;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
-/* the page is exactly the visible screen: nothing to scroll, the bottom bar always at the bottom edge */
+/* The page is exactly the visible screen: nothing to scroll, the bottom bar always at the bottom
+   edge. The padding keeps it clear of the phone's status bar and navigation bar (viewport-fit=cover);
+   main.js also caps the height if the phone reports a taller screen than it shows. */
+html {
+  height: 100%; height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: #1d2623; /* behind the system bars, the same as theme-color */
+}
+html, body { margin: 0; overflow: hidden; overscroll-behavior: none; }
 body {
-  height: 100dvh;
+  height: 100%;
   display: flex;
   font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
   color: var(--text);
@@ -98,7 +105,7 @@ button.cta.big { font-size: 19px; padding: 16px 30px; border-radius: 12px; box-s
 body.has-cta #stats { max-width: calc(100% - 290px); }
 #map:not([hidden]) ~ #cta { display: none; }
 @media (max-width: 760px) {
-  #cta { left: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); flex-direction: row; align-items: center; justify-content: space-between; padding: 8px 10px; }
+  #cta { left: 12px; bottom: 12px; flex-direction: row; align-items: center; justify-content: space-between; padding: 8px 10px; }
   #cta .price { align-items: flex-start; }
   #cta .price b { font-size: 17px; }
   button.cta.big { font-size: 16px; padding: 12px 16px; }

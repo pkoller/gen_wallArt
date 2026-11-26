@@ -1622,6 +1622,17 @@ frameCamera(true);
 history.replaceState({ i: histPos }, '', designHash(S));
 syncHistBtns();
 
+// Some phones (installed app) report a taller screen than they show, which pushed the
+// bottom bar off screen: cap the page at the height the window really has.
+function fitPageHeight() {
+  const html = document.documentElement;
+  html.style.removeProperty('height');
+  if (html.getBoundingClientRect().height > innerHeight + 1) html.style.setProperty('height', innerHeight + 'px', 'important');
+}
+fitPageHeight();
+addEventListener('resize', fitPageHeight);
+window.visualViewport?.addEventListener('resize', fitPageHeight);
+
 // Installable app: the service worker keeps the app and its libraries for offline use
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch((e) => console.warn('service worker not registered', e));
