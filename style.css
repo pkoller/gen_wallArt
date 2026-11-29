@@ -60,6 +60,7 @@ h2 .dice-mini:hover { opacity: 1; filter: none; transform: rotate(-12deg); }
 .fpick-list { max-height: 300px; overflow-y: auto; }
 .fpick-group[hidden], .fpick-list button[hidden] { display: none; }
 .btn.coffee { background: #ffdd00; border-color: #e6c700; color: #000; text-decoration: none; white-space: nowrap; }
+#coffee { top: 12px; right: 12px; border-radius: 999px; }
 .btn.coffee:hover { background: #ffe534; border-color: #d4b800; }
 .fpick-group b { display: block; font-size: 11px; color: #666; padding: 6px 4px 2px; position: sticky; top: 0; background: #fff; }
 .fpick-list button { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; padding: 4px; border-radius: 5px; text-align: left; font-size: 12px; cursor: pointer; }
@@ -185,6 +186,7 @@ body:not(.stats-hidden) .stats-open, body.stats-hidden #stats { display: none; }
   .toolbar { flex-wrap: nowrap; overflow-x: auto; padding: 6px 8px; gap: 6px; scrollbar-width: none; }
   .toolbar::-webkit-scrollbar { display: none; }
   .coffee-text { display: none; }
+  #coffee { top: 8px; right: 8px; }
   .tabs, .actions { flex-wrap: nowrap; flex: none; display: flex; gap: 5px; }
   .toolbar button, .toolbar .btn { padding: 5px 9px; font-size: 13px; white-space: nowrap; }
   #map { inset: 42px 0 0 0; }
