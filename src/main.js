@@ -441,10 +441,19 @@ function buildControls() {
         input.className = 'single-color';
         input.oninput = () => { S[c.k] = input.value; schedule(); };
       } else if (c.t === 'file') {
-        input = document.createElement('input');
-        input.type = 'file';
-        input.accept = 'image/*';
-        input.onchange = () => { if (input.files[0]) loadImageFile(input.files[0]); };
+        // the file picker, and a button that gives the panel the picture's proportions
+        input = document.createElement('span');
+        input.className = 'image-pick';
+        const file = document.createElement('input');
+        file.type = 'file';
+        file.accept = 'image/*';
+        file.onchange = () => { if (file.files[0]) loadImageFile(file.files[0]); };
+        const fit = document.createElement('button');
+        fit.type = 'button';
+        fit.textContent = 'Fit panel to image';
+        fit.title = 'Give the panel the proportions of the picture (the width stays where it can), so the whole picture is on it';
+        fit.onclick = fitPanelToImage;
+        input.append(file, fit);
       }
       row.appendChild(input);
       if (out) row.appendChild(out);
@@ -464,6 +473,7 @@ function syncControls() {
     else if (c.t === 'mm') input.value = S[c.k];
     else if (c.t === 'range') { input.value = S[c.k]; out.value = S[c.k]; }
     else if (c.t === 'check') input.checked = !!S[c.k];
+    else if (c.t === 'file') input.querySelector('button').disabled = !imageEl;
     else if (c.t === 'color') input.value = S[c.k];
     else if (c.t === 'palette') [...input.children].forEach((ci, i) => {
       // with a filament maker picked, colours come from the filament drop-downs only
@@ -526,6 +536,24 @@ function setImage(url, takeColours = false) {
     schedule();
   };
   img.src = url;
+}
+
+// Panel proportions = the picture's: the width stays (unless the height would
+// leave its slider's range), the picture goes back to centred at zoom 1, so it
+// covers the panel exactly: all of it is on the art.
+function fitPanelToImage() {
+  if (!imageEl) return;
+  const a = imageEl.width / imageEl.height;
+  const lim = (k) => SECTIONS.flatMap(([, cs]) => cs).find((c) => c.k === k);
+  const W = lim('width'), H = lim('height');
+  const r10 = (v) => Math.round(v / 10) * 10;
+  let w = S.width, h = r10(w / a);
+  if (h > H.max) { h = H.max; w = r10(h * a); }
+  if (h < H.min) { h = H.min; w = r10(h * a); }
+  S.width = Math.max(W.min, Math.min(W.max, w));
+  S.height = Math.max(H.min, Math.min(H.max, h));
+  Object.assign(S, { imageX: 0, imageY: 0, imageScale: 1, imageRotate: 0 });
+  requestFit(); syncControls(); schedule();
 }
 
 // The n main colours of a picture: k-means on a small copy, dark -> light.
