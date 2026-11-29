@@ -1176,7 +1176,7 @@ let warnItems = []; // { id, text, cls: 'warn' | 'err', pieces, safety }
 // "1 blade leans" / "2 blades lean"
 const pl = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 function warningItems(L, shallowPieces) {
-  const off = (id) => warnOff.off.has(id);
+  const off = (id) => warnOff.off.has(id) || hiddenNotices.has(id); // safety fix off (here, or for good by its ×)
   const byN = new Map(L.pieces.map((p) => [p.n, p]));
   const items = [];
   const list = L.overhangs || [];
@@ -1244,18 +1244,41 @@ function exportBlocker() {
   numberCheck.key = designKey(); numberCheck.missing = unnumberedPieces();
   return '';
 }
+// The × on a no-touch safety fix (lean, twist) switches the fix off and hides
+// its warning (blades keep their full lean or twist); on "Blades touch" it only
+// hides the error. Not saved: like the ticks, any change to the design or a
+// reload brings them back. "Show" under the list brings them back now.
+const hiddenNotices = new Set(); // cleared with warnOff (regenerate)
+const isNotice = (w) => w.safety || w.id === 'touch';
+const isHiddenNotice = (w) => isNotice(w) && hiddenNotices.has(w.id);
 function renderWarnings() {
   const box = document.getElementById('warnList');
   if (!box) return;
-  box.innerHTML = warnItems.map((w) => {
+  const shown = warnItems.filter((w) => !isHiddenNotice(w));
+  const nHidden = warnItems.length - shown.length;
+  box.innerHTML = shown.map((w) => {
     const off = warnOff.off.has(w.id);
     const tip = w.safety ? (off ? 'Safety fix off for this design: tick to switch it on again' : 'Safety fix on: untick to switch it off for this design')
       : (off ? 'Silenced for this design: tick to show it again' : 'Untick to silence this warning for this design');
-    return `<li class="${w.cls}${off ? ' off' : ''}" data-id="${w.id}"><input type="checkbox" ${off ? '' : 'checked'} title="${tip}" aria-label="${tip}" /><span>${w.text}</span></li>`;
-  }).join('');
+    const hideTip = w.safety ? `Switch this fix off and hide the warning (blades keep their full ${w.id}) until the design changes` : 'Hide this error until the design changes';
+    const hide = isNotice(w) ? `<button type="button" class="warn-hide" title="${hideTip}" aria-label="${hideTip}">×</button>` : '';
+    return `<li class="${w.cls}${off ? ' off' : ''}" data-id="${w.id}"><input type="checkbox" ${off ? '' : 'checked'} title="${tip}" aria-label="${tip}" /><span>${w.text}</span>${hide}</li>`;
+  }).join('') + (nHidden ? `<li class="warn-hidden-note">${pl(nHidden, 'warning', 'warnings')} hidden <button type="button" class="warn-show" title="Show them again (a no-touch fix switches on again)">Show</button></li>` : '');
   box.hidden = !warnItems.length;
+  const showBtn = box.querySelector('.warn-show');
+  if (showBtn) showBtn.onclick = () => {
+    const relayout = warnItems.some((w) => w.safety && hiddenNotices.has(w.id));
+    hiddenNotices.clear();
+    if (relayout) schedule(); else renderWarnings();
+  };
   for (const li of box.children) {
     const w = warnItems.find((x) => x.id === li.dataset.id);
+    if (!w) continue;
+    const hideBtn = li.querySelector('.warn-hide');
+    if (hideBtn) hideBtn.onclick = () => {
+      hiddenNotices.add(w.id); highlightPieces([]);
+      if (w.safety) schedule(); else renderWarnings(); // a fix off: the layout changes
+    };
     li.onmouseenter = () => highlightPieces(w.pieces);
     li.onmouseleave = () => highlightPieces([]);
     li.querySelector('input').onchange = (e) => {
@@ -1265,7 +1288,7 @@ function renderWarnings() {
     };
   }
   // the badge on the closed details box counts only warnings that are on
-  const on = warnItems.filter((w) => !warnOff.off.has(w.id));
+  const on = warnItems.filter((w) => !warnOff.off.has(w.id) && !isHiddenNotice(w));
   const open = document.getElementById('statsOpen');
   open.classList.toggle('alert', on.length > 0);
   open.classList.toggle('alert-err', on.some((w) => w.cls === 'err'));
@@ -1323,9 +1346,9 @@ function regenerate() {
   const t0 = performance.now();
   // a changed design switches every warning on again
   const key = designKey();
-  if (key !== warnOff.key) { warnOff.key = key; warnOff.off.clear(); }
+  if (key !== warnOff.key) { warnOff.key = key; warnOff.off.clear(); hiddenNotices.clear(); }
   highlightMesh = null; // the scene is rebuilt below
-  layout = buildLayout(S, sampler, { keepLean: warnOff.off.has('lean'), keepTwist: warnOff.off.has('twist') });
+  layout = buildLayout(S, sampler, { keepLean: warnOff.off.has('lean') || hiddenNotices.has('lean'), keepTwist: warnOff.off.has('twist') || hiddenNotices.has('twist') });
   syncImageBtn();
   syncBoardBtn?.();
   if (tiles) { tiles.sections.forEach((cs) => cs.delete()); tiles.holes.forEach((h) => h && h.delete()); tiles = null; }
@@ -1500,7 +1523,7 @@ document.getElementById('exportKit').onclick = async () => {
   // the open warnings: silenced plain ones stay out, a switched-off safety fix
   // stays in (its text then says what it costs)
   const plain = (h) => { const d = document.createElement('div'); d.innerHTML = h; return d.textContent.replace(/^[⛔⚠]\s*/u, '').trim(); };
-  const open = warnItems.filter((w) => w.safety || !warnOff.off.has(w.id));
+  const open = warnItems.filter((w) => (w.safety || !warnOff.off.has(w.id)) && !isHiddenNotice(w));
   // shown first: OK builds the kit anyway, Cancel stops
   if (open.length && !confirm(`${pl(open.length, 'warning', 'warnings')} for this design:\n\n${open.map((w) => '• ' + plain(w.text)).join('\n\n')}\n\nOK builds the print kit anyway (the warnings go at the top of its README).`)) return;
   busy.hidden = false;
