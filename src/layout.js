@@ -72,6 +72,7 @@ export const DEFAULTS = {
   rimWidth: 3,          // mm of tile kept around each window
   spokeWidth: 2.5,      // mm, spokes from the rim to each click pin
   showPieces: true,     // preview only: hide the pieces to see the mounting
+  fullDetail: false,    // preview only: wall tiles with their real click pins (slow)
   fitClearance: 0.05,
   // scale figure (preview only)
   human: true,

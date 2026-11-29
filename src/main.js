@@ -133,11 +133,16 @@ const SECTIONS = [
   ['Randomness', [
     { k: 'seed', t: 'seed', label: 'Seed' },
   ]],
+  // what the preview shows (never saved, shared or exported: the kit always has everything)
+  ['View', [
+    { k: 'showPieces', t: 'check', label: 'Show blades', then: () => { if (S.showPieces) S.fullDetail = false; } },
+    { k: 'mount', t: 'check', label: 'Show wall tiles' },
+    { k: 'fullDetail', t: 'check', label: 'Build complete geometry', show: () => S.mount,
+      title: 'The wall tiles with their real click pins (as in the print kit). Slower; only with the blades hidden', then: () => { if (S.fullDetail) S.showPieces = false; } },
+  ]],
   ['Back & mounting', [
     { k: 'backNumbers', t: 'check', label: 'Number on back' },
     { k: 'numberDepth', t: 'range', label: 'Number depth (mm)', min: 0.2, max: 1.5, step: 0.05, show: () => S.backNumbers },
-    { k: 'showPieces', t: 'check', label: 'Show blades' },
-    { k: 'mount', t: 'check', label: 'Wall tiles' },
     { k: 'lightweight', t: 'check', label: 'Lightweight tiles', show: () => S.mount },
     { k: 'rimWidth', t: 'range', label: 'Window rim (mm)', min: 1.5, max: 10, step: 0.5, show: () => S.mount && S.lightweight },
     { k: 'spokeWidth', t: 'range', label: 'Spoke width (mm)', min: 1.5, max: 8, step: 0.5, show: () => S.mount && S.lightweight },
@@ -194,7 +199,7 @@ function withoutObsolete(o) {
   const out = { ...o };
   for (const k of OBSOLETE) delete out[k];
   // Show blades and Wall tiles are preview views: every design comes in with both on
-  delete out.mount; delete out.showPieces;
+  delete out.mount; delete out.showPieces; delete out.fullDetail;
   // made before the lean had its own centre: radial, converge and swirl used the surface centre
   if (!('dirCenterX' in out) && ['radial', 'converge', 'swirl'].includes(out.dirPattern)) {
     out.dirCenterX = out.centerX || 0;
@@ -356,7 +361,12 @@ function buildControls() {
       } else if (c.t === 'check') {
         input = document.createElement('input');
         input.type = 'checkbox';
-        input.onchange = () => { S[c.k] = input.checked; refreshVisibility(); schedule(); }; // the camera stays where it is
+        if (c.title) input.title = c.title;
+        input.onchange = () => {
+          S[c.k] = input.checked;
+          if (c.then) { c.then(); syncControls(); } // a toggle that switches another one
+          refreshVisibility(); schedule(); // the camera stays where it is
+        };
       } else if (c.t === 'palette') {
         input = document.createElement('div');
         input.className = 'palette';
@@ -708,7 +718,7 @@ async function buildTileDetail() {
     await new Promise((r) => setTimeout(r, 0));
     if (tiles !== job || !tileMeshes[i]) return; // the design changed meanwhile
     try {
-      const { mesh } = tileSolid(Wasm, S, job.plan, job.plan.tiles[i], job.sections[i], job.holes[i], true);
+      const { mesh } = tileSolid(Wasm, S, job.plan, job.plan.tiles[i], job.sections[i], job.holes[i], !S.fullDetail); // pins as cubes unless the full geometry is asked for
       const g = geometryFrom(mesh, -S.tileThickness);
       tileMeshes[i].geometry.dispose();
       tileMeshes[i].geometry = g;
@@ -1474,6 +1484,7 @@ function showWholeDesign() {
   setImageMode(false);
   if (S.showPieces && S.mount) return;
   S.showPieces = true;
+  S.fullDetail = false; // goes with the blades hidden only
   S.mount = true;
   syncControls();
   regenerate(); // right away, so the picture taken next has the geometry
@@ -1540,7 +1551,7 @@ boardBtn.onclick = () => { S.board = !S.board; syncControls(); syncBoardBtn(); s
 document.getElementById('fitView').onclick = () => { frameCamera(true); };
 // Randomize: start from the default preset (Mountain landscape) and roll every block (randomize.js). The
 // blocks that are about how it is built and shown stay as they are.
-const KEEP_BLOCKS = ['Material', 'Back & mounting', 'Scale figure (preview)', 'Printing'];
+const KEEP_BLOCKS = ['Material', 'View', 'Back & mounting', 'Scale figure (preview)', 'Printing'];
 function keptValues() {
   const out = {};
   for (const [title, ctrls] of SECTIONS) if (KEEP_BLOCKS.includes(title)) for (const c of ctrls) if (c.k in S) out[c.k] = structuredClone(S[c.k]);
@@ -1674,7 +1685,7 @@ reqForm.onsubmit = async (e) => {
 // #v=1&width=650&palette=203a35-527166-…&brands=bambu-esun: only what differs
 // from DEFAULTS. The uploaded photo never goes in (too big).
 // Show blades and Wall tiles are preview views, so they never go in either.
-const URL_SKIP = ['image', 'mount', 'showPieces'];
+const URL_SKIP = ['image', 'mount', 'showPieces', 'fullDetail'];
 const isHex = (s) => /^#[0-9a-f]{6}$/i.test(s);
 function designHash(s) {
   const p = new URLSearchParams({ v: '1' });
@@ -1742,7 +1753,7 @@ window.addEventListener('popstate', () => {
   if (!d) return;
   clearTimeout(urlTimer); urlTimer = 0; urlEntryOpen = false;
   if (FIT_KEYS.some((k) => S[k] !== d[k])) requestFit();
-  d.mount = S.mount; d.showPieces = S.showPieces; // the preview views stay as they are
+  d.mount = S.mount; d.showPieces = S.showPieces; d.fullDetail = S.fullDetail; // the preview views stay as they are
   S = d;
   syncControls(); syncBoardBtn(); schedule();
   clearTimeout(urlTimer); urlTimer = 0; // this entry already holds the design
@@ -1761,7 +1772,7 @@ const shareBtn = document.getElementById('shareLink');
 shareBtn.onclick = () => copyLink(shareBtn);
 
 // autosave settings for this browser (image excluded)
-setInterval(() => { try { localStorage.setItem('wallart', JSON.stringify({ ...S, mount: true, showPieces: true })); } catch {} }, 2000);
+setInterval(() => { try { localStorage.setItem('wallart', JSON.stringify({ ...S, mount: true, showPieces: true, fullDetail: false })); } catch {} }, 2000);
 // First visit: start from the Autumn circles preset. Later visits: the autosaved design.
 const START_PRESET = 'Big Autumn circle';
 const RANDOM_BASE = 'Mountain landscape'; // what Randomize starts from
