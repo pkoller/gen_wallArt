@@ -1034,11 +1034,14 @@ function pointOnArt(e) {
 }
 let dragFrom = null, dragTimer = 0;
 const clampTo = (v, a, b) => Math.max(a, Math.min(b, v));
+// While the picture is dragged only the see-through overlay moves; the art is
+// built once the fingers (or the mouse button) let go, or the wheel rests.
 function imageChanged() {
   placeOverlay();
-  // the art follows a little behind while dragging (a big design takes a moment)
-  if (!dragTimer) dragTimer = setTimeout(() => { dragTimer = 0; syncControls(); schedule(); }, 250);
+  clearTimeout(dragTimer);
+  if (!touches.size) dragTimer = setTimeout(applyImage, 300); // the wheel
 }
+function applyImage() { clearTimeout(dragTimer); dragTimer = 0; syncControls(); schedule(); }
 // One finger (or the mouse) moves the picture; two fingers also zoom and turn
 // it around the point between them, so it stays under the fingers.
 const touches = new Map(); // pointerId -> panel point (mm)
@@ -1093,7 +1096,7 @@ renderer.domElement.addEventListener('pointermove', (e) => {
 const endDrag = (e) => {
   if (!touches.delete(e.pointerId)) return;
   startGesture(); // a finger lifted: carry on with the one left
-  if (!touches.size) closeURLEntry();
+  if (!touches.size) { applyImage(); closeURLEntry(); }
 };
 renderer.domElement.addEventListener('pointerup', endDrag);
 renderer.domElement.addEventListener('pointercancel', endDrag);
