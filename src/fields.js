@@ -180,7 +180,11 @@ export function imagePlacement(img, s) {
     rot: ((s.imageRotate || 0) * Math.PI) / 180,                          // turned anticlockwise
   };
 }
-export function createImageSampler(img, s) {
+// refs: the picture's own main colours, one per palette slot (dark -> light, as
+// they were when it was loaded): a spot takes the slot of its nearest main
+// colour. Comparing with the palette itself went wrong once the palette had
+// been moved onto real filaments (a dark green turned into a bright one).
+export function createImageSampler(img, s, refs = null) {
   const MAX = 512; // the picture is read at up to 512 px (zooming in stays sharp enough)
   const k = Math.min(1, MAX / Math.max(img.width, img.height));
   const cw = Math.max(1, Math.round(img.width * k)), ch = Math.max(1, Math.round(img.height * k));
@@ -204,14 +208,26 @@ export function createImageSampler(img, s) {
     return [data[k], data[k + 1], data[k + 2]];
   }
   const hexRgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+  // the mean colour over a piece (3 x 3 spots across most of a cell), not one
+  // pixel: a noisy photo gives calm, even blades
+  const spread = (0.3 * (s.cell || 25)) / half;
+  function mean(u, v) {
+    let r = 0, g = 0, b = 0;
+    for (let a = -1; a <= 1; a++) for (let c = -1; c <= 1; c++) {
+      const p = px(u + a * spread, v + c * spread);
+      r += p[0]; g += p[1]; b += p[2];
+    }
+    return [r / 9, g / 9, b / 9];
+  }
+  const refRgb = refs && refs.length ? refs.map(hexRgb) : null;
 
   return {
-    luma(u, v) { const [r, g, b] = px(u, v); return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255; },
+    luma(u, v) { const [r, g, b] = mean(u, v); return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255; },
     nearestPalette(u, v, palette) {
-      const c = px(u, v);
+      const c = mean(u, v);
+      const cands = refRgb ? refRgb.slice(0, palette.length) : palette.map(hexRgb);
       let best = 0, bd = Infinity;
-      palette.forEach((h, i) => {
-        const p = hexRgb(h);
+      cands.forEach((p, i) => {
         const d = (c[0] - p[0]) ** 2 * 0.3 + (c[1] - p[1]) ** 2 * 0.59 + (c[2] - p[2]) ** 2 * 0.11;
         if (d < bd) { bd = d; best = i; }
       });

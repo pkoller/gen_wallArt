@@ -556,6 +556,14 @@ function fitPanelToImage() {
   requestFit(); syncControls(); schedule();
 }
 
+// The picture's main colours for the current colour count (kept until either changes)
+let picCols = { img: null, n: 0, cols: null };
+function pictureColours() {
+  const n = Math.max(1, S.colorCount);
+  if (picCols.img !== imageEl || picCols.n !== n) picCols = { img: imageEl, n, cols: imageColours(imageEl, n) };
+  return picCols.cols;
+}
+
 // The n main colours of a picture: k-means on a small copy, dark -> light.
 function imageColours(img, n) {
   const W = 80, H = Math.max(1, Math.round(80 * img.height / img.width));
@@ -1301,7 +1309,7 @@ let lastPrice = null;
 const fmtGrams = (g) => (g >= 1000 ? (g / 1000).toFixed(2) + ' kg' : g.toFixed(0) + ' g');
 function regenerate() {
   if (S.maxHeight < S.minHeight) S.maxHeight = S.minHeight;
-  const sampler = imageEl ? createImageSampler(imageEl, S) : null;
+  const sampler = imageEl ? createImageSampler(imageEl, S, pictureColours()) : null;
   const t0 = performance.now();
   // a changed design switches every warning on again
   const key = designKey();
