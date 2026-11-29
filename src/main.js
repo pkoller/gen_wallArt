@@ -1141,21 +1141,6 @@ function checkTouches(L) {
   document.getElementById('statsClose').onclick = () => set(true);
   document.getElementById('statsOpen').onclick = () => set(false);
 }
-// On phones the coffee button sits under the Details button, or under the open details box.
-{
-  const coffee = document.getElementById('coffee'), stats = document.getElementById('stats'), open = document.getElementById('statsOpen');
-  const place = () => {
-    const box = document.body.classList.contains('stats-hidden') ? open : stats;
-    const r = box.getBoundingClientRect(), v = coffee.offsetParent?.getBoundingClientRect();
-    if (!v || !r.height) return coffee.style.removeProperty('--coffee-top');
-    coffee.style.setProperty('--coffee-top', Math.round(r.bottom - v.top + 8) + 'px');
-  };
-  const ro = new ResizeObserver(place);
-  ro.observe(stats); ro.observe(open);
-  new MutationObserver(place).observe(document.body, { attributes: true, attributeFilter: ['class'] });
-  addEventListener('resize', place);
-  place();
-}
 let lastStats = { pieces: 0, plates: 0, grams: 0 };
 // The price estimate is off for now: the request button stays, without a price.
 // Set to true to show it again (next to the button and in the request).
