@@ -168,28 +168,38 @@ export function createFields(s, image) {
   return { height, direction, colour, twist };
 }
 
-// Image sampler: fits the picture to the panel bounding box ("cover").
-export function createImageSampler(img, panelW, panelH) {
-  const N = 256;
+// Image sampler. At zoom 1 the picture covers the panel's bounding box
+// ("cover"); imagePlacement() says where it lies on the panel (also used to
+// show it over the art while it is moved).
+export function imagePlacement(img, s) {
+  const fit = Math.max(s.width / img.width, s.height / img.height); // mm per picture pixel at zoom 1
+  const mmpp = fit * (s.imageScale || 1); // zoom 2: the picture twice as big
+  return {
+    w: img.width * mmpp, h: img.height * mmpp,                            // picture size on the panel, mm
+    x: (s.imageX || 0) * s.width / 2, y: (s.imageY || 0) * s.height / 2, // its centre, mm from the panel centre
+    rot: ((s.imageRotate || 0) * Math.PI) / 180,                          // turned anticlockwise
+  };
+}
+export function createImageSampler(img, s) {
+  const MAX = 512; // the picture is read at up to 512 px (zooming in stays sharp enough)
+  const k = Math.min(1, MAX / Math.max(img.width, img.height));
+  const cw = Math.max(1, Math.round(img.width * k)), ch = Math.max(1, Math.round(img.height * k));
   const canvas = document.createElement('canvas');
-  const aspect = panelW / panelH;
-  const cw = aspect >= 1 ? N : Math.round(N * aspect);
-  const ch = aspect >= 1 ? Math.round(N / aspect) : N;
   canvas.width = cw; canvas.height = ch;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  const ia = img.width / img.height;
-  let sw, sh, sx, sy;
-  if (ia > aspect) { sh = img.height; sw = sh * aspect; sx = (img.width - sw) / 2; sy = 0; }
-  else { sw = img.width; sh = sw / aspect; sx = 0; sy = (img.height - sh) / 2; }
-  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
+  ctx.drawImage(img, 0, 0, cw, ch);
   const data = ctx.getImageData(0, 0, cw, ch).data;
-  const half = Math.max(panelW, panelH) / 2;
+  const half = Math.max(s.width, s.height) / 2;
+  const pl = imagePlacement(img, s);
+  const c = Math.cos(-pl.rot), sn = Math.sin(-pl.rot);
 
   function px(u, v) {
-    // u,v normalised by half of the larger side -> mm -> pixel
-    const xmm = u * half, ymm = v * half;
-    const px = Math.min(cw - 1, Math.max(0, Math.floor((xmm / panelW + 0.5) * cw)));
-    const py = Math.min(ch - 1, Math.max(0, Math.floor((0.5 - ymm / panelH) * ch)));
+    // u,v normalised by half of the larger side -> mm -> into the turned, moved, zoomed picture
+    const dx = u * half - pl.x, dy = v * half - pl.y;
+    const lx = dx * c - dy * sn, ly = dx * sn + dy * c;
+    // beyond the picture's edge its edge pixels carry on
+    const px = Math.min(cw - 1, Math.max(0, Math.floor((lx / pl.w + 0.5) * cw)));
+    const py = Math.min(ch - 1, Math.max(0, Math.floor((0.5 - ly / pl.h) * ch)));
     const k = (py * cw + px) * 4;
     return [data[k], data[k + 1], data[k + 2]];
   }

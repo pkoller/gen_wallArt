@@ -20,6 +20,10 @@ export const DEFAULTS = {
   minHeight: 6,
   maxHeight: 32,
   heightPattern: 'rings',
+  imageX: 0,            // uploaded picture: its centre, -1..1 of half the panel width / height
+  imageY: 0,
+  imageScale: 1,        // 1 = covers the panel
+  imageRotate: 0,       // degrees
   heightFreq: 1.5,
   heightPhase: 0,
   spiralArms: 3,         // number of arms of the spiral surface

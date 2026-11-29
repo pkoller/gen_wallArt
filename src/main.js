@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { DEFAULTS, buildLayout, shapeOutline, OVERHANG_ERROR } from './layout.js';
-import { HEIGHT_PATTERNS, DIRECTION_PATTERNS, COLOR_MODES, TWIST_PATTERNS, createImageSampler } from './fields.js';
+import { HEIGHT_PATTERNS, DIRECTION_PATTERNS, COLOR_MODES, TWIST_PATTERNS, createImageSampler, imagePlacement } from './fields.js';
 import { pieceMesh } from './geometry.js';
 import { packPlates, estimate, buildKit, assemblySVG, MATERIALS } from './export.js';
 import { loadManifold, socketTooShallow, fromManifold, numberPlacement } from './csg.js';
@@ -53,6 +53,7 @@ const PRESETS = {
 // ---------- state ----------
 let S = structuredClone(DEFAULTS);
 let imageEl = null;      // HTMLImageElement
+const usesImage = () => S.heightPattern === 'image' || S.colorMode === 'image';
 let imageDataURL = null;
 let layout = null;
 let tiles = null;   // { plan, sections, polygons } when wall tiles are on
@@ -93,15 +94,19 @@ const SECTIONS = [
   ]],
   ['Surface', [
     { k: 'heightPattern', t: 'select', label: 'Pattern', options: opts(HEIGHT_PATTERNS) },
-    { k: 'image', t: 'file', label: 'Image', show: () => S.heightPattern === 'image' || S.colorMode === 'image' },
+    { k: 'image', t: 'file', label: 'Image', show: () => usesImage() },
+    { k: 'imageScale', t: 'range', label: 'Image zoom', min: 0.2, max: 5, step: 0.01, show: () => usesImage() && !!imageEl },
+    { k: 'imageX', t: 'range', label: 'Image left / right', min: -1.5, max: 1.5, step: 0.01, show: () => usesImage() && !!imageEl },
+    { k: 'imageY', t: 'range', label: 'Image down / up', min: -1.5, max: 1.5, step: 0.01, show: () => usesImage() && !!imageEl },
+    { k: 'imageRotate', t: 'range', label: 'Image rotation (°)', min: -180, max: 180, step: 1, show: () => usesImage() && !!imageEl },
     { k: 'minHeight', t: 'range', label: 'Min height (mm)', min: 0, max: 80, step: 1 },
     { k: 'maxHeight', t: 'range', label: 'Max height (mm)', min: 1, max: 120, step: 1 },
     { k: 'heightFreq', t: 'range', label: 'Frequency', min: 0.1, max: 6, step: 0.05, show: () => ['rings', 'waves', 'ripple', 'noise', 'spiral'].includes(S.heightPattern) },
     { k: 'heightPhase', t: 'range', label: 'Phase', min: 0, max: 1, step: 0.01, show: () => ['rings', 'waves', 'ripple', 'spiral'].includes(S.heightPattern) },
     { k: 'spiralArms', t: 'range', label: 'Spiral arms', min: 1, max: 12, step: 1, show: () => S.heightPattern === 'spiral' },
     { k: 'heightAngle', t: 'range', label: 'Angle (°)', min: 0, max: 360, step: 1, show: () => ['waves', 'ramp'].includes(S.heightPattern) },
-    { k: 'centerX', t: 'range', label: 'Centre X', min: -1, max: 1, step: 0.01 },
-    { k: 'centerY', t: 'range', label: 'Centre Y', min: -1, max: 1, step: 0.01 },
+    { k: 'centerX', t: 'range', label: 'Centre X', min: -1, max: 1, step: 0.01, show: () => S.heightPattern !== 'image' },
+    { k: 'centerY', t: 'range', label: 'Centre Y', min: -1, max: 1, step: 0.01, show: () => S.heightPattern !== 'image' },
     { k: 'heightInvert', t: 'check', label: 'Invert' },
   ]],
   ['Lean', [
@@ -983,6 +988,84 @@ new ResizeObserver(resize).observe(view);
 
 renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
 
+// ---------- placing the uploaded picture ----------
+// "Move image": the picture lies see-through over the art; drag it with the
+// mouse or a finger, the wheel zooms it. The orbit controls rest meanwhile.
+const moveBtn = document.getElementById('moveImage');
+let imageMode = false, overlay = null, overlaySrc = null;
+const overlayZ = () => S.maxHeight + S.base + 15;
+function placeOverlay() {
+  if (!overlay || !imageEl) return;
+  const pl = imagePlacement(imageEl, S);
+  overlay.scale.set(pl.w, pl.h, 1);
+  overlay.position.set(pl.x, pl.y, overlayZ());
+  overlay.rotation.z = pl.rot;
+}
+function setImageMode(on) {
+  on = on && !!imageEl && usesImage();
+  imageMode = on;
+  moveBtn.classList.toggle('active', on);
+  controls.enabled = !on;
+  renderer.domElement.style.cursor = on ? 'move' : '';
+  if (on && (!overlay || overlaySrc !== imageEl)) {
+    if (overlay) { scene.remove(overlay); overlay.material.map.dispose(); overlay.material.dispose(); overlay.geometry.dispose(); }
+    const tex = new THREE.Texture(imageEl); tex.colorSpace = THREE.SRGBColorSpace; tex.needsUpdate = true;
+    overlay = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.45, depthWrite: false, depthTest: false }));
+    overlay.renderOrder = 10;
+    overlaySrc = imageEl;
+    scene.add(overlay);
+  }
+  if (overlay) overlay.visible = on;
+  placeOverlay();
+}
+function syncImageBtn() {
+  moveBtn.hidden = !(imageEl && usesImage());
+  if (moveBtn.hidden) { if (imageMode) setImageMode(false); }
+  else if (imageMode) setImageMode(true); // keeps the overlay on the current picture and place
+}
+moveBtn.onclick = () => setImageMode(!imageMode);
+// where the pointer meets the plane the picture lies in (panel mm)
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function pointOnArt(e) {
+  const r = renderer.domElement.getBoundingClientRect();
+  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  return ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -overlayZ()), new THREE.Vector3());
+}
+let dragFrom = null, dragTimer = 0;
+const clampTo = (v, a, b) => Math.max(a, Math.min(b, v));
+function imageChanged() {
+  placeOverlay();
+  // the art follows a little behind while dragging (a big design takes a moment)
+  if (!dragTimer) dragTimer = setTimeout(() => { dragTimer = 0; syncControls(); schedule(); }, 250);
+}
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  if (!imageMode) return;
+  const p = pointOnArt(e);
+  if (!p) return;
+  dragFrom = { x: p.x, y: p.y, ix: S.imageX, iy: S.imageY };
+  renderer.domElement.setPointerCapture(e.pointerId);
+  e.preventDefault();
+});
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (!imageMode || !dragFrom) return;
+  const p = pointOnArt(e);
+  if (!p) return;
+  const r3 = (v) => Math.round(v * 1000) / 1000;
+  S.imageX = r3(clampTo(dragFrom.ix + (p.x - dragFrom.x) / (S.width / 2), -1.5, 1.5));
+  S.imageY = r3(clampTo(dragFrom.iy + (p.y - dragFrom.y) / (S.height / 2), -1.5, 1.5));
+  imageChanged();
+});
+const endDrag = () => { if (dragFrom) { dragFrom = null; closeURLEntry(); } };
+renderer.domElement.addEventListener('pointerup', endDrag);
+renderer.domElement.addEventListener('pointercancel', endDrag);
+renderer.domElement.addEventListener('wheel', (e) => {
+  if (!imageMode) return;
+  e.preventDefault();
+  S.imageScale = Math.round(clampTo(S.imageScale * Math.exp(-e.deltaY * 0.001), 0.2, 5) * 1000) / 1000;
+  imageChanged();
+}, { passive: false });
+
 // ---------- regenerate ----------
 let pending = false;
 function schedule() {
@@ -1149,13 +1232,14 @@ let lastPrice = null;
 const fmtGrams = (g) => (g >= 1000 ? (g / 1000).toFixed(2) + ' kg' : g.toFixed(0) + ' g');
 function regenerate() {
   if (S.maxHeight < S.minHeight) S.maxHeight = S.minHeight;
-  const sampler = imageEl ? createImageSampler(imageEl, S.width, S.height) : null;
+  const sampler = imageEl ? createImageSampler(imageEl, S) : null;
   const t0 = performance.now();
   // a changed design switches every warning on again
   const key = designKey();
   if (key !== warnOff.key) { warnOff.key = key; warnOff.off.clear(); }
   highlightMesh = null; // the scene is rebuilt below
   layout = buildLayout(S, sampler, { keepLean: warnOff.off.has('lean'), keepTwist: warnOff.off.has('twist') });
+  syncImageBtn();
   syncBoardBtn?.();
   if (tiles) { tiles.sections.forEach((cs) => cs.delete()); tiles.holes.forEach((h) => h && h.delete()); tiles = null; }
   if (S.mount && Wasm && layout.pieces.length) {
@@ -1310,6 +1394,7 @@ function renderShots() {
 // Saving or downloading: the blades and the wall tiles are always on, so the
 // file, the kit and the preview picture all show the whole design.
 function showWholeDesign() {
+  setImageMode(false);
   if (S.showPieces && S.mount) return;
   S.showPieces = true;
   S.mount = true;

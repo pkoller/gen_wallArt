@@ -223,6 +223,7 @@ body:not(.stats-hidden) .stats-open, body.stats-hidden #stats { display: none; }
 .preset-msg { font-size: 11px; color: var(--muted); margin-top: 4px; min-height: 14px; }
 .preset-msg.warn { color: #a55a00; }
 .actions button.active { background: #8a5a2b; border-color: #8a5a2b; color: #fff; }
+#moveImage.active { background: #1d3fbf; color: #fff; }
 
 /* warnings: a list on top of the details box; hover shows the blades in red,
    the tick switches one off for this design */
