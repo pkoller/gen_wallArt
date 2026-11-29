@@ -516,13 +516,13 @@ function setImage(url, takeColours = false) {
   img.onload = () => {
     imageEl = img; imageDataURL = url;
     if (takeColours) {
+      // a new picture starts centred and filling the panel (not where the last one was moved to)
+      Object.assign(S, { imageX: 0, imageY: 0, imageScale: 1, imageRotate: 0 });
       const n = Math.max(1, S.colorCount);
       const cols = imageColours(img, n);
-      if (cols.length) {
-        S.palette = fitBrands([...cols, ...S.palette.slice(cols.length)]);
-        syncControls();
-      }
+      if (cols.length) S.palette = fitBrands([...cols, ...S.palette.slice(cols.length)]);
     }
+    syncControls(); // also shows the picture's zoom / position / rotation sliders
     schedule();
   };
   img.src = url;
