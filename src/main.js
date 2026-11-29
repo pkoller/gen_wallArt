@@ -71,7 +71,7 @@ const SECTIONS = [
     { k: 'width', t: 'range', label: 'Width (mm)', min: 150, max: 2000, step: 10 },
     { k: 'height', t: 'range', label: 'Height (mm)', min: 150, max: 2000, step: 10 },
     { k: 'grid', t: 'select', label: 'Grid', options: opts(GRIDS) },
-    { k: 'cell', t: 'select', label: 'Piece size', options: [[25, '25 mm'], [35, '35 mm'], [50, '50 mm'], [75, '75 mm'], [100, '100 mm']], num: true },
+    { k: 'cell', t: 'range', label: 'Piece size (mm)', min: 25, max: 100, step: 1 },
     { k: 'gap', t: 'range', label: 'Gap (mm)', min: 0.5, max: 10, step: 0.5 },
     { k: 'edgeCut', t: 'range', label: 'Edge cut (mm)', min: 0, max: 100, step: 1 },
     { k: 'edgeBladesFree', t: 'check', label: 'Blades may grow past the cut', show: () => S.edgeCut > 0 },
