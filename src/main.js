@@ -1039,24 +1039,62 @@ function imageChanged() {
   // the art follows a little behind while dragging (a big design takes a moment)
   if (!dragTimer) dragTimer = setTimeout(() => { dragTimer = 0; syncControls(); schedule(); }, 250);
 }
+// One finger (or the mouse) moves the picture; two fingers also zoom and turn
+// it around the point between them, so it stays under the fingers.
+const touches = new Map(); // pointerId -> panel point (mm)
+const r3 = (v) => Math.round(v * 1000) / 1000;
+function startGesture() {
+  const pts = [...touches.values()];
+  const c = { x: S.imageX * S.width / 2, y: S.imageY * S.height / 2 }; // picture centre, mm
+  if (pts.length >= 2) {
+    const [a, b] = pts;
+    dragFrom = { two: true, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, d: Math.hypot(b.x - a.x, b.y - a.y) || 1,
+      ang: Math.atan2(b.y - a.y, b.x - a.x), cx: c.x, cy: c.y, scale: S.imageScale, rot: S.imageRotate };
+  } else if (pts.length === 1) {
+    dragFrom = { two: false, x: pts[0].x, y: pts[0].y, cx: c.x, cy: c.y };
+  } else dragFrom = null;
+}
+function setCentre(x, y) {
+  S.imageX = r3(clampTo(x / (S.width / 2), -1.5, 1.5));
+  S.imageY = r3(clampTo(y / (S.height / 2), -1.5, 1.5));
+}
 renderer.domElement.addEventListener('pointerdown', (e) => {
   if (!imageMode) return;
   const p = pointOnArt(e);
   if (!p) return;
-  dragFrom = { x: p.x, y: p.y, ix: S.imageX, iy: S.imageY };
-  renderer.domElement.setPointerCapture(e.pointerId);
+  touches.set(e.pointerId, { x: p.x, y: p.y });
+  try { renderer.domElement.setPointerCapture(e.pointerId); } catch { /* not a live pointer */ }
+  startGesture();
   e.preventDefault();
 });
 renderer.domElement.addEventListener('pointermove', (e) => {
-  if (!imageMode || !dragFrom) return;
+  if (!imageMode || !dragFrom || !touches.has(e.pointerId)) return;
   const p = pointOnArt(e);
   if (!p) return;
-  const r3 = (v) => Math.round(v * 1000) / 1000;
-  S.imageX = r3(clampTo(dragFrom.ix + (p.x - dragFrom.x) / (S.width / 2), -1.5, 1.5));
-  S.imageY = r3(clampTo(dragFrom.iy + (p.y - dragFrom.y) / (S.height / 2), -1.5, 1.5));
+  touches.set(e.pointerId, { x: p.x, y: p.y });
+  const f = dragFrom;
+  if (!f.two) {
+    setCentre(f.cx + p.x - f.x, f.cy + p.y - f.y);
+  } else {
+    const [a, b] = [...touches.values()];
+    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    const k = clampTo(f.scale * (Math.hypot(b.x - a.x, b.y - a.y) / f.d), 0.2, 5) / f.scale;
+    const da = Math.atan2(b.y - a.y, b.x - a.x) - f.ang;
+    // the picture centre, turned and scaled around the first midpoint, then moved with the fingers
+    const vx = (f.cx - f.mx) * k, vy = (f.cy - f.my) * k;
+    setCentre(mx + vx * Math.cos(da) - vy * Math.sin(da), my + vx * Math.sin(da) + vy * Math.cos(da));
+    S.imageScale = r3(f.scale * k);
+    let rot = f.rot + (da * 180) / Math.PI;
+    rot = ((rot + 540) % 360) - 180; // stay within -180..180
+    S.imageRotate = Math.round(rot);
+  }
   imageChanged();
 });
-const endDrag = () => { if (dragFrom) { dragFrom = null; closeURLEntry(); } };
+const endDrag = (e) => {
+  if (!touches.delete(e.pointerId)) return;
+  startGesture(); // a finger lifted: carry on with the one left
+  if (!touches.size) closeURLEntry();
+};
 renderer.domElement.addEventListener('pointerup', endDrag);
 renderer.domElement.addEventListener('pointercancel', endDrag);
 renderer.domElement.addEventListener('wheel', (e) => {
