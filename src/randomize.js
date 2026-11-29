@@ -16,16 +16,14 @@ const chance = (p) => Math.random() < p;
 
 export const RANDOM_BLOCKS = {
   'Panel': (S) => {
-    // piece size: about 60 to 500 pieces on this panel
+    // piece size: any whole mm from 25 to 100 that gives about 60 to 500 pieces
     const area = S.width * S.height;
-    const sizes = [25, 35, 50, 75, 100].filter((c) => {
-      const n = area / ((Math.sqrt(3) / 2) * (c + S.gap) ** 2);
-      return n >= 60 && n <= 500;
-    });
+    const sizeFor = (n) => Math.sqrt(area / ((Math.sqrt(3) / 2) * n)) - S.gap; // n pieces
+    const lo = Math.max(25, Math.ceil(sizeFor(500))), hi = Math.min(100, Math.floor(sizeFor(60)));
     return {
       shape: pick(['rect', 'rect', 'oval', 'oval', 'hexagon', 'arch']),
       grid: pick(Object.keys(GRIDS)),
-      cell: sizes.length ? pick(sizes) : (area > 500000 ? 50 : 35),
+      cell: lo <= hi ? range(lo, hi, 1) : lo > 100 ? 100 : 25, // too big a panel: the biggest; too small: the smallest
       edgeCut: chance(0.5) ? range(4, 20, 1) : 0,
       edgeBladesFree: false,
     };
