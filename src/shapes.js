@@ -91,6 +91,10 @@ export function polygonCentroid(pts) {
 }
 
 // Shrink a convex polygon by d (mm): every edge moves inward, corners re-meet.
+// Edges too short to survive the shrink drop out (Voronoi cells have some);
+// moving every line and re-meeting the corners would turn those inside out.
+// A negative d grows the polygon; non-convex outlines (hats, arches) keep the
+// plain line offset.
 export function insetConvex(pts, d) {
   const P = ccw(pts);
   const n = P.length;
@@ -110,7 +114,54 @@ export function insetConvex(pts, d) {
     const t = ((bx - ax) * bdy - (by - ay) * bdx) / den;
     out.push([ax + adx * t, ay + ady * t]);
   }
+  // an edge that turned around was swallowed by the shrink: clip instead
+  if (d > 0 && isConvex(P)) {
+    for (let i = 0; i < n; i++) {
+      const a = out[i], b = out[(i + 1) % n];
+      if ((b[0] - a[0]) * lines[i][2] + (b[1] - a[1]) * lines[i][3] < 0) return insetByClipping(P, d);
+    }
+  }
   return out;
+}
+
+function isConvex(P) {
+  const n = P.length;
+  for (let i = 0; i < n; i++) {
+    const a = P[i], b = P[(i + 1) % n], c = P[(i + 2) % n];
+    if ((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) < -1e-9) return false;
+  }
+  return true;
+}
+
+// Inset of a convex CCW polygon: the polygon clipped by every edge moved in by d.
+function insetByClipping(P, d) {
+  let out = P;
+  const n = P.length;
+  for (let i = 0; i < n && out.length >= 3; i++) {
+    const [x1, y1] = P[i], [x2, y2] = P[(i + 1) % n];
+    const len = Math.hypot(x2 - x1, y2 - y1);
+    if (len < 1e-9) continue;
+    const nx = -(y2 - y1) / len, ny = (x2 - x1) / len; // inward (left) normal
+    const side = ([x, y]) => (x - x1) * nx + (y - y1) * ny - d; // >= 0 inside
+    const input = out;
+    out = [];
+    for (let k = 0; k < input.length; k++) {
+      const A = input[k], B = input[(k + 1) % input.length];
+      const sa = side(A), sb = side(B);
+      if (sa >= 0) out.push(A);
+      if ((sa >= 0) !== (sb >= 0)) {
+        const t = sa / (sa - sb);
+        out.push([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]);
+      }
+    }
+  }
+  const clean = [];
+  for (const q of out) {
+    const r = clean[clean.length - 1];
+    if (!r || Math.hypot(q[0] - r[0], q[1] - r[1]) > 1e-6) clean.push(q);
+  }
+  while (clean.length > 1 && Math.hypot(clean[0][0] - clean[clean.length - 1][0], clean[0][1] - clean[clean.length - 1][1]) <= 1e-6) clean.pop();
+  return clean;
 }
 
 // Sutherland-Hodgman: clip any simple polygon by a convex polygon. Both CCW.

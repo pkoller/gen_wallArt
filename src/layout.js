@@ -561,7 +561,9 @@ export function buildLayout(s, image, opts = {}) {
     const cell = insetConvex(c.poly.map(([x, y]) => [x - c.x, y - c.y]), s.gap / 2);
     const R = Math.max(...cell.map(([x, y]) => Math.hypot(x, y)));
     if (!insideShape(s, c.x, c.y, R)) continue;
-    cells.push({ ...c, cell, R, inR: edgeDistance(0, 0, cell) });
+    if (cell.length < 3) continue; // a sliver the gap swallows whole
+    // grid: the cell before the gap (the wall tile covers it, gap included)
+    cells.push({ ...c, cell, grid: c.poly.map(([x, y]) => [x - c.x, y - c.y]), R, inR: edgeDistance(0, 0, cell) });
   }
   // how far the outline can move in before it touches a piece
   let startInset = 0;
@@ -576,7 +578,7 @@ export function buildLayout(s, image, opts = {}) {
   const pieces = [];
   let trimmed = 0, dropped = 0;
   {
-    for (const { i, j, x, y, cell, R, inR, size } of cells) {
+    for (const { i, j, x, y, cell, grid, R, inR, size } of cells) {
       const d = size || s.cell; // this piece's size (Voronoi pieces each have their own)
       const cellArea = polygonArea(cell);
       const u = x / half, v = y / half;
@@ -586,7 +588,7 @@ export function buildLayout(s, image, opts = {}) {
       const color = fields.colour(u, v, f, theta, i, j);
       const h = s.minHeight + (s.maxHeight - s.minHeight) * f;
       const rho = (d / 2) * s.bladeSize;
-      const p = { i, j, x, y, f, h, theta, twist, color, rho, R, inR, cell, size: d };
+      const p = { i, j, x, y, f, h, theta, twist, color, rho, R, inR, cell, grid, size: d };
       const rel = cut ? cut.map(([cx, cy]) => [cx - x, cy - y]) : null; // cut line, piece-relative
       if (cut) {
         // trim pieces that reach past the cut line; drop slivers
