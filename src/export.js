@@ -6,7 +6,6 @@ import { baseOutline, baseThickness } from './shapes.js';
 import { pieceSolid, mountPoint, numberPlacement } from './csg.js';
 import { tileSolid, connectorSolid, bowtieOutline, keyholeSVG } from './tiles.js';
 import { boardTemplate } from './template.js';
-import { boardOutline, boardContent, WOODS } from './board.js';
 import { triangulate, ccw } from './shapes.js';
 
 const MARGIN = 6;         // mm from the plate edge
@@ -531,15 +530,11 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
   }
 
   // wallart.3mf: the design put together as in the 3D viewer (blades on their
-  // tiles, the wooden board behind when it is shown)
+  // tiles; the wooden board is left out)
   if (assembled.length) {
     onProgress('Assembled model');
     await pause();
-    const T = tileCount ? s.tileThickness : s.board ? 0 : 4;
-    if (s.board) {
-      const wood = WOODS[s.wood] || WOODS.oak;
-      assembled.push({ name: 'Wooden board', mesh: prismMesh(boardOutline(s, boardContent(s, layout, tileCount ? tiles : null)), -T - s.boardThickness, -T), hex: wood.light });
-    } else if (!tileCount && s.mount) {
+    if (!tileCount && !s.board && s.mount) {
       assembled.push({ name: 'Backing', mesh: prismMesh(layout.cut || shapeOutline(s), -4, 0), hex: '#f4f2ee' });
     }
     zip.file('wallart.3mf', await make3MFBlob(assembly3MF('gen_wallArt', assembled)));
