@@ -16,7 +16,10 @@ const POCKET_GROW = 0.15, KEY_FIT = 0.05;
 // The grid cell a piece sits in (pitch size, so neighbouring cells touch),
 // panel mm, grown by `grow` mm.
 function cellPolygon(s, p, grow = 0) {
-  return insetConvex(p.cell, -(s.gap / 2 + grow)).map(([x, y]) => [x + p.x, y + p.y]);
+  // the grid cell itself: growing the piece back by half the gap would not
+  // restore corners where the gap swallowed a short edge (Voronoi), and leave holes
+  const poly = p.grid ? (grow ? insetConvex(p.grid, -grow) : p.grid) : insetConvex(p.cell, -(s.gap / 2 + grow));
+  return poly.map(([x, y]) => [x + p.x, y + p.y]);
 }
 
 // Where two cells share an edge: { x, y, ang } (middle of the shared part,
