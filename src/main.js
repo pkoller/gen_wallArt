@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { DEFAULTS, buildLayout, shapeOutline, OVERHANG_ERROR } from './layout.js';
 import { HEIGHT_PATTERNS, DIRECTION_PATTERNS, COLOR_MODES, TWIST_PATTERNS, createImageSampler, imagePlacement } from './fields.js';
-import { pieceMesh } from './geometry.js';
+import { pieceMesh, rotateMesh } from './geometry.js';
 import { packPlates, estimate, buildKit, assemblySVG, MATERIALS } from './export.js';
-import { loadManifold, socketTooShallow, fromManifold, numberPlacement } from './csg.js';
+import { loadManifold, socketTooShallow, fromManifold, numberPlacement, pieceSolid } from './csg.js';
 import { planTiles, tileSections, tileHoles, tileSolid } from './tiles.js';
 import { BOARD_SHAPES, WOODS, boardMesh, boardContent } from './board.js';
 import { humanFigure } from './human.js';
@@ -63,6 +63,8 @@ let Wasm = null;    // manifold-3d
 const opts = (o) => Object.entries(o);
 const CRAFTS = [['filament', '3D print filament'], ['wood', 'Wood']];
 const isPrint = () => (S.craft || 'filament') === 'filament';
+// full geometry goes with blades only or wall tiles only
+const oneView = () => { if (S.showPieces && S.mount) S.fullDetail = false; };
 const SECTIONS = [
   ['Material', [
     { k: 'craft', t: 'select', label: 'Made of', options: CRAFTS },
@@ -152,10 +154,11 @@ const SECTIONS = [
   ]],
   // what the preview shows (never saved, shared or exported: the kit always has everything)
   ['View', [
-    { k: 'showPieces', t: 'check', label: 'Show blades', then: () => { if (S.showPieces) S.fullDetail = false; } },
-    { k: 'mount', t: 'check', label: 'Show wall tiles' },
-    { k: 'fullDetail', t: 'check', label: 'Build complete geometry', show: () => S.mount,
-      title: 'The wall tiles with their real click pins (as in the print kit). Slower; only with the blades hidden', then: () => { if (S.fullDetail) S.showPieces = false; } },
+    { k: 'showPieces', t: 'check', label: 'Show blades', then: oneView },
+    { k: 'mount', t: 'check', label: 'Show wall tiles', then: oneView },
+    // only for one of the two: with both shown it would be far too slow
+    { k: 'fullDetail', t: 'check', label: 'Build complete geometry', show: () => S.showPieces !== S.mount,
+      title: 'As in the print kit: wall tiles with their real click pins, blades with their sockets and back numbers. Slower; only when either the blades or the wall tiles are shown' },
   ]],
   ['Back & mounting', [
     { k: 'backNumbers', t: 'check', label: 'Number on back' },
@@ -698,6 +701,7 @@ function rebuildScene() {
     });
     scheduleTileDetail();
   } else if (!S.board && S.mount) addBoard();
+  pieceMeshes = []; pieceJob = null;
   if (S.showPieces) addPieces();
   // what the camera and the sun must cover
   const half = S.board ? sceneExt / 2 : Math.max(S.width, S.height) / 2;
@@ -799,7 +803,39 @@ function addPieces() {
     mesh.castShadow = true; mesh.receiveShadow = true;
     if (mesh.material.transparent) mesh.renderOrder = 1;
     group.add(mesh);
+    pieceMeshes[c] = mesh;
   });
+  if (S.fullDetail && !S.mount) schedulePieceDetail();
+}
+
+// Full blade geometry (sockets, keyholes, back numbers), as in the print kit.
+// Built piece by piece after the quick preview; each colour is swapped in when done.
+let pieceMeshes = [], pieceJob = null, pieceTimer = 0;
+function schedulePieceDetail() {
+  const job = pieceJob = { layout, meshes: pieceMeshes };
+  clearTimeout(pieceTimer);
+  pieceTimer = setTimeout(() => buildPieceDetail(job), 450);
+}
+async function buildPieceDetail(job) {
+  if (!Wasm) return;
+  const n = job.meshes.length;
+  for (let c = 0; c < n; c++) {
+    if (!job.meshes[c]) continue;
+    const arr = [];
+    for (const p of job.layout.pieces) {
+      if (p.color !== c) continue;
+      await new Promise((r) => setTimeout(r, 0));
+      if (pieceJob !== job) return; // the design or view changed meanwhile
+      let m;
+      try { m = rotateMesh(pieceSolid(Wasm, S, p), p.theta); } catch (e) { console.warn('blade detail failed', e); m = pieceMesh(S, p); }
+      for (const [a, b, cc] of m.tris) for (const vi of [a, b, cc]) { const v = m.verts[vi]; arr.push(v[0] + p.x, v[1] + p.y, v[2]); }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+    g.computeVertexNormals();
+    job.meshes[c].geometry.dispose();
+    job.meshes[c].geometry = g;
+  }
 }
 
 // Preview finish of a palette colour: wood pieces get that look,
@@ -1524,7 +1560,7 @@ function showWholeDesign() {
   setImageMode(false);
   if (S.showPieces && S.mount) return;
   S.showPieces = true;
-  S.fullDetail = false; // goes with the blades hidden only
+  S.fullDetail = false; // only with blades or wall tiles alone
   S.mount = true;
   syncControls();
   regenerate(); // right away, so the picture taken next has the geometry
