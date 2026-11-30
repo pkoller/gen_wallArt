@@ -1,5 +1,5 @@
 // Piece meshes (indexed triangles), shared by the preview and the 3MF export.
-import { bladeFootprint, ringPoint, apexPoint, pieceBase, crownPoint } from './layout.js';
+import { bladeFootprint, ringPoint, apexPoint, pieceBase, crownPoint, tipLevel } from './layout.js';
 import { baseOutline, baseThickness, triangulate, ccw, bladeIsBase } from './shapes.js';
 
 // Adds a closed extrusion of `poly` (CCW, local mm) from z0 to z1.
@@ -58,18 +58,20 @@ export function pieceParts(s, p) {
   const twist = p.twist || 0;
   const twistRings = twist ? Math.max(4, Math.ceil(Math.abs(twist) / (Math.PI / 18))) : 1;
   // (and curved sides or a bent blade need rings too)
-  const rings = Math.max(twistRings, (s.concavity || 0) !== 0 || (s.bendy && p.L > 0) ? 14 : 1);
+  const curved = (s.concavity || 0) !== 0 || (s.bendy && p.L > 0);
+  const rings = Math.max(twistRings, curved ? 14 : 1);
+  const tipRings = Math.max(rings, s.tipRound > 0 ? 18 : 1); // a rounded tip needs rings to show its curve
   const sharp = ct <= 0.001;
   const cr = p.crown;
   if (cr) {
-    crownLoft(s, p, foot, verts, tris, ring, rings, sharp);
+    crownLoft(s, p, foot, verts, tris, ring, rings, tipRings, sharp);
     parts.push({ verts, tris });
     return parts;
   }
-  const last = sharp ? rings - 1 : rings; // a sharp blade ends in an apex instead of a ring
+  const last = sharp ? tipRings - 1 : tipRings; // a sharp blade ends in an apex instead of a ring
   let prev = ring;
   for (let r = 1; r <= last; r++) {
-    const tl = r / rings;
+    const tl = tipLevel(s, r / tipRings); // closer together near a rounded tip
     const o = verts.length;
     for (let k = 0; k < n; k++) verts.push(ringPoint(s, { ...p, foot }, tl, k)); // with the tip snap blended in
     for (let k = 0; k < n; k++) {
@@ -100,7 +102,7 @@ export function pieceParts(s, p) {
 // that section lofted on to its own point (or flat top), sharing the ring at t0
 // and the centre point there with its neighbours. `prev` is the ring the loft
 // starts from.
-function crownLoft(s, p, foot, verts, tris, prev, rings, sharp) {
+function crownLoft(s, p, foot, verts, tris, prev, rings, tipRings, sharp) {
   const cr = p.crown, t0 = cr.t0, n = foot.length;
   const side = (A, B) => {
     for (let k = 0; k < A.length; k++) {
@@ -120,13 +122,13 @@ function crownLoft(s, p, foot, verts, tris, prev, rings, sharp) {
   const [cx, cy] = p.lc || [0, 0];
   const centre = verts.length;
   verts.push(crownPoint(s, p, t0, cx, cy));
-  const Rw = Math.max(1, Math.ceil(rings * (1 - t0)));
+  const Rw = s.tipRound > 0 ? tipRings : Math.max(1, Math.ceil(rings * (1 - t0)));
   cr.wedges.forEach((idx, j) => {
     const pts = idx.map((k) => (k < 0 ? [cx, cy] : foot[k]));
     let base = idx.map((k) => (k < 0 ? centre : prev + k));
     const last = sharp ? Rw - 1 : Rw;
     for (let r = 1; r <= last; r++) {
-      const t = t0 + ((1 - t0) * r) / Rw, o = verts.length;
+      const t = t0 + (1 - t0) * tipLevel(s, r / Rw), o = verts.length;
       for (const [x, y] of pts) verts.push(crownPoint(s, p, t, x, y, j));
       const next = pts.map((_, k) => o + k);
       side(base, next);

@@ -37,6 +37,8 @@ export const RANDOM_BLOCKS = {
     tipCut: range(0, 0.06),
     tipCount: chance(0.2) ? range(2, 4, 1) : 1,
     notchDepth: range(0.15, 0.5, 0.01),
+    tipSpread: range(0.7, 1.2, 0.01),
+    tipRound: chance(0.3) ? range(0.2, 0.8, 0.01) : 0,
     concavity: chance(0.75) ? range(0, 1.8, 0.05) : range(-0.4, 0, 0.05),
   }),
   'Twist': () => ({

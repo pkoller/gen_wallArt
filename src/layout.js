@@ -38,6 +38,8 @@ export const DEFAULTS = {
   tipCut: 0,
   tipCount: 1,          // points of the blade: 2..6 split its top into a crown
   notchDepth: 0.35,     // with several tips: depth of the V notches between them, fraction of the blade height
+  tipSpread: 1,         // with several tips: how far out the points sit (1 = over the middle of their wedge, 0 = all in the centre)
+  tipRound: 0,          // 0 = sharp cone tips, 1 = blunt, dome-like tips
   smoothTops: false,    // with a tip cut: tops tilt into one even surface (at tip cut 1 the corners also meet)
   concavity: 0,         // side profile: 0 straight, >0 hollow, <0 bulging
   twistAngle: 0,        // degrees the blade turns from bottom to top
@@ -210,10 +212,28 @@ export function maxLean(s, h, mFront, p) {
   const flat = p && p.crown ? { ...p, L: 0, twist: 0 } : null;
   for (let k = 1; k <= 40; k++) {
     const t = k / 40;
-    const back = flat ? mFront - Math.max(...p.foot.map(([fx, fy]) => loftPoint(s, flat, t, fx, fy)[0])) : t * pull;
+    const back = flat ? mFront - Math.max(...p.foot.map(([fx, fy]) => loftPoint(s, flat, t, fx, fy)[0]))
+      : s.tipRound > 0 ? (1 - tipShrink(s, t)) * mFront : t * pull;
     best = Math.min(best, (profile(s, t) * h + OVERHANG_SLACK + back) / leanAt(s, t));
   }
   return best;
+}
+
+// Tip roundness: the outline's scale over the part of the loft that runs to a
+// tip (u 0..1). Round 0: straight (1 - u, a cone); more round: (1 - u)^q with q
+// down to 0.4, so the sides turn steep near the top and the tip is blunt, like
+// a dome. Down to the tip cut, never below.
+const roundExp = (s) => 1 - 0.6 * Math.min(1, Math.max(0, s.tipRound || 0));
+export function tipShrink(s, u) {
+  const q = roundExp(s);
+  const g = q === 1 ? 1 - u : Math.pow(Math.max(0, 1 - u), q);
+  return s.tipCut + (1 - s.tipCut) * g;
+}
+// Loft level of ring v (0..1) when the rings are spaced evenly in tipShrink:
+// a rounded tip gets its rings close together near the top.
+export function tipLevel(s, v) {
+  const q = roundExp(s);
+  return q === 1 ? v : 1 - Math.pow(1 - v, 1 / q);
 }
 
 // Crown (s.tipCount > 1): up to loft level t0 the blade is lofted as usual.
@@ -267,7 +287,9 @@ function crownOf(s, p) {
     const idx = [-1];
     for (let i = at[j]; ; i = (i + 1) % m) { idx.push(i); if (i === at[(j + 1) % N]) break; }
     wedges.push(idx);
-    c.push(polygonCentroid(idx.map((i) => (i < 0 ? [0, 0] : [out[i][0] - cx, out[i][1] - cy]))));
+    const [gx, gy] = polygonCentroid(idx.map((i) => (i < 0 ? [0, 0] : [out[i][0] - cx, out[i][1] - cy])));
+    const k = s.tipSpread ?? 1;
+    c.push([gx * k, gy * k]); // where the point sits (tip spread 1: over the wedge's middle)
   }
   p.foot = out;
   return { N, t0, sc0: 1 - t0 * (1 - s.tipCut), b0, step, c, wedges };
@@ -288,11 +310,11 @@ export function loftPoint(s, p, t, bx, by, j) {
   let dx = bx - cx, dy = by - cy, sc;
   if (cr && t > cr.t0) {
     if (j === undefined) j = crownSector(cr, dx, dy);
-    const w = 1 - ((t - cr.t0) / (1 - cr.t0)) * (1 - s.tipCut);
+    const w = tipShrink(s, (t - cr.t0) / (1 - cr.t0));
     const [ox, oy] = cr.c[j];
     dx = ox + (dx - ox) * w; dy = oy + (dy - oy) * w;
     sc = cr.sc0;
-  } else sc = 1 - t * (1 - s.tipCut);
+  } else sc = cr ? 1 - t * (1 - s.tipCut) : tipShrink(s, t);
   return [cx + leanAt(s, t) * p.L + sc * (dx * c - dy * sn), cy + sc * (dx * sn + dy * c)];
 }
 // A point of crown wedge j at loft level t: [x, y, z], lean frame.
@@ -328,7 +350,7 @@ export function bladeTopLevel(s, q, X, Y) {
   const STEPS = 10;
   for (let k = STEPS; k >= 0; k--) {
     const t = k / STEPS;
-    const sc = 1 - t * (1 - s.tipCut);
+    const sc = q.crown ? 1 - t * (1 - s.tipCut) : tipShrink(s, t);
     const [qcx, qcy] = q.lc || [0, 0];
     const lean = leanAt(s, t) * q.L;
     const cr = q.crown;
@@ -338,7 +360,7 @@ export function bladeTopLevel(s, q, X, Y) {
       const px = (lx - qcx - lean) / cr.sc0, py = (ly - qcy) / cr.sc0;
       const a = -q.twist * t, c2 = Math.cos(a), s2 = Math.sin(a);
       const rx = px * c2 - py * s2, ry = px * s2 + py * c2;
-      const w = 1 - ((t - cr.t0) / (1 - cr.t0)) * (1 - s.tipCut);
+      const w = tipShrink(s, (t - cr.t0) / (1 - cr.t0));
       for (let j = 0; j < cr.N; j++) {
         const [ox, oy] = cr.c[j];
         if (w < 1e-3) { if (Math.hypot(rx - ox, ry - oy) * cr.sc0 < 0.5) return t; continue; }

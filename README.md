@@ -25,7 +25,9 @@ Everything runs client-side. There is no server, account or build step.
   size adjustable) and every blade starts right on it (footprint size), with a
   tip cut for flat tops and concavity for hollow or bulging sides. *Tip count*
   2–6 turns a blade into a crown: its top splits into that many points with V
-  notches between them (*Notch depth*, from none down to the base plate). Blades that
+  notches between them (*Notch depth*, from none down to the base plate; *Tip
+  spread*, how far out the points sit). *Tip roundness* makes every tip blunt
+  and dome-like instead of a sharp point. Blades that
   would touch a neighbour are shortened automatically. With a tip cut, *Smooth tops*
   tilts every flat top so its corners follow a smooth surface through the tips
   around it; at tip cut 1 the corners also meet their neighbours' (in place and
