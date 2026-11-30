@@ -188,7 +188,7 @@ function socketInBlade(s, p, px, py) {
 
 // Pieces of 50 mm and more hang on two click pins (one above the other: that
 // holds the heavy piece against tipping away from the wall best).
-export const twoPins = (s) => s.cell >= 50;
+export const twoPins = (s, p = null) => (p?.size || s.cell) >= 50;
 
 // Where the click sockets sit on a piece (panel frame, relative to its centre).
 // x, y: the middle (the piece centre, or the middle of what is left of a piece
@@ -201,7 +201,11 @@ export function mountPoint(s, p, shift = p.pinShift) {
   const back = backOutline(s, p);
   const [ax, ay] = p.anchor || [0, 0];
   const x = ax + (shift ? shift[0] : 0), y = ay + (shift ? shift[1] : 0);
-  const d = mountDims(s);
+  const d = { ...mountDims(s) };
+  if (p.size) { // a piece with its own size (Voronoi): pin gap and key pin distance follow it
+    d.keyY = Math.max(d.GROOVE_R + d.KEYHOLE_R + 1, d.MOAT_R + d.KEY_R + 0.6, p.size * 0.25);
+    d.pinGap = p.size * 0.4;
+  }
   const fits = (px, py, r) => pointInPolygon(px, py, back) && edgeDistance(px, py, back) >= r;
   const pinOnBase = ([px, py]) => fits(px, py, d.GROOVE_R + 1.2);
   const pinFits = (pin) => pinOnBase(pin) && socketInBlade(s, p, pin[0], pin[1]);
@@ -229,7 +233,7 @@ export function mountPoint(s, p, shift = p.pinShift) {
     }
     return null;
   };
-  if (s.clickMount && twoPins(s)) {
+  if (s.clickMount && twoPins(s, p)) {
     // closer together when the full gap would put a socket out of the blade's side
     // (never so close that the two moats in the tile meet)
     const minGap = 2 * d.MOAT_R + 1;

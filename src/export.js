@@ -330,9 +330,9 @@ function polyPoints(pts, cx, cy, rot = 0) {
 // tiles: { plan, polygons } with polygons = outline loops per tile (panel mm), optional
 export function assemblySVG(s, layout, tiles = null) {
   const W = s.width, H = s.height;
-  const fs = Math.max(4, s.cell * 0.22);
   const outline = shapeOutline(s).map(([x, y]) => `${f3(x + W / 2)},${f3(H / 2 - y)}`).join(' ');
   const parts = layout.pieces.map((p) => {
+    const fs = Math.max(4, (p.size || s.cell) * 0.22);
     const cx = p.x + W / 2, cy = H / 2 - p.y;
     const hex = s.palette[p.color];
     const ax = cx + Math.cos(p.theta) * p.rho * 0.75, ay = cy - Math.sin(p.theta) * p.rho * 0.75;
@@ -370,8 +370,8 @@ function tilesSVG(s, { plan, polygons }) {
 
 export function plateSVG(s, plate, R) {
   const P = s.plateSize;
-  const fs = Math.max(4, s.cell * 0.22);
   const parts = plate.items.map((it) => {
+    const fs = Math.max(4, (it.piece.size || s.cell) * 0.22);
     const cx = it.x, cy = P - it.y;
     const rot = it.rot || 0, tip = Math.max(it.piece.L, it.piece.rho * 0.6);
     return `<polygon points="${polyPoints(pieceOutline(s, it.piece), cx, cy, -it.piece.theta + rot)}" fill="${plate.hex}" stroke="#333" stroke-width="0.4"/>` +

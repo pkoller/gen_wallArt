@@ -26,6 +26,13 @@ export const RANDOM_BLOCKS = {
       cell: lo <= hi ? range(lo, hi, 1) : lo > 100 ? 100 : 25, // too big a panel: the biggest; too small: the smallest
       edgeCut: chance(0.5) ? range(4, 20, 1) : 0,
       edgeBladesFree: false,
+      voronoiSeed: range(1, 999, 1),
+      voronoiRegularity: range(0.2, 1, 0.05),
+      sizeVar: chance(0.75) ? range(0.3, 0.9) : 0,
+      sizePattern: pick(['noise', 'noise', 'centre', 'ramp', 'surface']),
+      sizeFreq: range(0.8, 2.5, 0.05),
+      sizeAngle: range(0, 360, 1),
+      sizeInvert: chance(0.3),
     };
   },
   'Base plate': () => ({

@@ -14,6 +14,11 @@ Everything runs client-side. There is no server, account or build step.
   and four pentagon tilings (houses / type 1, Cairo / type 4, trihex / type 3,
   floret / type 5). New grids have the same area per piece as the hexagon of
   the same piece size.
+- **Voronoi grid:** organic cells (Poisson-disk seeds, weighted Lloyd relaxation)
+  with Regularity, Size variation (bigger and smaller pieces in one design, from
+  about 1/3 to 3x the piece size, never under 18 mm), a size pattern (patches,
+  small in the centre, gradient, or following the surface) and a cell-layout seed.
+  Blades, click pins and numbers scale with each piece.
 - **Patterns:**
   - height: rings, waves, ripple, dome, ramp, noise, spiral (1–12 arms), image
   - lean: fixed, radial, inward, swirl, flow, follow the surface, random (radial,

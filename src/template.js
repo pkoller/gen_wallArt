@@ -45,8 +45,8 @@ function drawing(s, layout, tiles) {
     });
   } else {
     // no tiles: where each numbered piece is glued
-    const fs = Math.max(4, s.cell * 0.22);
     for (const p of layout.pieces) {
+      const fs = Math.max(4, (p.size || s.cell) * 0.22);
       const pts = p.cell.map(([x, y]) => [p.x + x, p.y + y]);
       out.push(`<polygon points="${pts.map(P).join(' ')}" fill="none" stroke="#999" stroke-width="0.3"/>`);
       out.push(`<text x="${f2(p.x)}" y="${f2(-p.y + fs * 0.35)}" font-size="${f2(fs)}" text-anchor="middle" fill="#666" font-family="Arial, sans-serif">${p.n}</text>`);

@@ -6,6 +6,7 @@
 // New grids have the same area per piece as the hexagon of the same "piece
 // size", so piece counts and prices stay comparable.
 import { ccw, polygonArea, polygonCentroid } from './shapes.js';
+import { mulberry32, createSimplex } from './noise.js';
 
 export const GRIDS = {
   hex: 'Hexagons',
@@ -16,12 +17,22 @@ export const GRIDS = {
   cairo: 'Pentagons: Cairo (type 4)',
   trihex: 'Pentagons: trihex (type 3)',
   floret: 'Pentagons: floret (type 5)',
+  voronoi: 'Voronoi (organic, mixed sizes)',
+};
+
+// Voronoi: where the pieces get bigger and smaller
+export const SIZE_PATTERNS = {
+  noise: 'Patches',
+  centre: 'Small in the centre',
+  ramp: 'Gradient',
+  surface: 'Follow the surface (high = big)',
 };
 
 // Plural name of the pieces, for file names
 export const GRID_PIECES = {
   hex: 'hexagons', square: 'squares', triangle: 'triangles', hat: 'hats',
   house: 'pentagons', cairo: 'pentagons', trihex: 'pentagons', floret: 'pentagons',
+  voronoi: 'cells',
 };
 
 const S3 = Math.sqrt(3);
@@ -29,7 +40,9 @@ const hexArea = (pitch) => (S3 / 2) * pitch * pitch; // area of a hexagon `pitch
 
 // Cells covering the rectangle |x| <= hw, |y| <= hh (panel mm):
 // [{ i, j, x, y, poly }] with poly CCW, absolute, pitch size; (x, y) its centroid.
-export function gridCells(s, hw, hh) {
+// Voronoi cells also have `size` (their own piece size). height(u, v): the
+// surface (0..1, panel-normalised), for Voronoi sizes that follow it.
+export function gridCells(s, hw, hh, height = null) {
   const pitch = s.cell + s.gap;
   switch (s.grid) {
     case 'square': return lattice(s, hw, hh, false);
@@ -39,6 +52,7 @@ export function gridCells(s, hw, hh) {
     case 'trihex': return trihex(hexArea(pitch), hw, hh);
     case 'floret': return floret(hexArea(pitch), hw, hh);
     case 'hat': return hats(hexArea(pitch), hw, hh);
+    case 'voronoi': return voronoi(s, hw, hh, height);
     default: return lattice(s, hw, hh, true);
   }
 }
@@ -315,4 +329,180 @@ function hats(area, hw, hh) {
   let lvl = hatLevel(1);
   for (let n = 2; lvl.reach < need && n <= 7; n++) lvl = hatLevel(n);
   return finish(scaled(lvl.polys, k), hw, hh, area);
+}
+
+// ---------- Voronoi: organic cells, bigger and smaller pieces in one design ----------
+// Seeds are spread by Poisson-disk sampling with a spacing that follows a size
+// field, then relaxed (Lloyd, weighted by that field so the size changes stay):
+// regularity 0 = raw, organic; 1 = calm, almost honeycomb-like.
+// Every cell also carries `size`: its piece size (across flats of a hexagon of
+// the same area), so blades, pins and numbers scale with the piece.
+export const MIN_VORONOI_PIECE = 18; // mm, smallest piece the size field may ask for
+const SIZE_RANGE = 1.6; // size variation 1: pieces from 1/2^1.6 (about 1/3) to 2^1.6 (about 3x) the piece size
+const voronoiCache = new Map();
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+
+// size field: pitch (mm) wanted at (x, y)
+function voronoiSizeField(s, hw, hh, height) {
+  const pitch = s.cell + s.gap;
+  const v = clamp01(s.sizeVar ?? 0);
+  const half = Math.max(hw, hh);
+  const { noise } = createSimplex(((s.voronoiSeed ?? 1) * 7919) | 0);
+  const freq = s.sizeFreq ?? 1.5;
+  const ang = ((s.sizeAngle ?? 0) * Math.PI) / 180, ca = Math.cos(ang), sa = Math.sin(ang);
+  const cx = (s.centerX || 0) * half, cy = (s.centerY || 0) * half;
+  const pattern = s.sizePattern || 'noise';
+  const lim = (x) => Math.max(-1, Math.min(1, x));
+  const n = (x, y) => {
+    const u = x / half, w = y / half;
+    switch (pattern) {
+      case 'centre': return lim((2 * Math.hypot(x - cx, y - cy)) / half - 1);
+      case 'ramp': return lim(u * ca + w * sa);
+      case 'surface': return height ? lim(2 * height(Math.max(-1.2, Math.min(1.2, u)), Math.max(-1.2, Math.min(1.2, w))) - 1) : 0;
+      default: return lim(1.4 * noise(u * freq, w * freq));
+    }
+  };
+  const sign = s.sizeInvert ? -1 : 1;
+  const lo = MIN_VORONOI_PIECE + s.gap;
+  return (x, y) => Math.max(lo, pitch * Math.pow(2, SIZE_RANGE * v * sign * n(x, y)));
+}
+
+// keep the part of poly where (x - m) . d <= 0
+function clipHalf(poly, mx, my, dx, dy) {
+  const out = [];
+  for (let k = 0; k < poly.length; k++) {
+    const a = poly[k], b = poly[(k + 1) % poly.length];
+    const fa = (a[0] - mx) * dx + (a[1] - my) * dy, fb = (b[0] - mx) * dx + (b[1] - my) * dy;
+    if (fa <= 0) out.push(a);
+    if ((fa < 0 && fb > 0) || (fa > 0 && fb < 0)) {
+      const t = fa / (fa - fb);
+      out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+    }
+  }
+  return out;
+}
+
+const bkey = (i, j) => (i * 73856093) ^ (j * 19349663);
+
+// Voronoi cells of pts inside the box |x| <= bx, |y| <= by, via a bucket hash
+function voronoiCells(pts, bx, by, bucket) {
+  const hash = new Map();
+  pts.forEach((p, k) => {
+    const kk = bkey(Math.floor(p[0] / bucket), Math.floor(p[1] / bucket));
+    let b = hash.get(kk); if (!b) hash.set(kk, b = []); b.push(k);
+  });
+  const box = [[-bx, -by], [bx, -by], [bx, by], [-bx, by]];
+  return pts.map(([px, py], k) => {
+    let poly = box;
+    const bi = Math.floor(px / bucket), bj = Math.floor(py / bucket);
+    // grow ring by ring until no farther seed can cut the cell any more
+    for (let ring = 0; ring < 80; ring++) {
+      const cand = [];
+      for (let j = bj - ring; j <= bj + ring; j++) for (let i = bi - ring; i <= bi + ring; i++) {
+        if (Math.max(Math.abs(i - bi), Math.abs(j - bj)) !== ring) continue;
+        for (const q of hash.get(bkey(i, j)) || []) if (q !== k) cand.push(q);
+      }
+      cand.sort((a, b) => ((pts[a][0] - px) ** 2 + (pts[a][1] - py) ** 2) - ((pts[b][0] - px) ** 2 + (pts[b][1] - py) ** 2));
+      const farOf = () => { let f = 0; for (const [x, y] of poly) f = Math.max(f, (x - px) ** 2 + (y - py) ** 2); return f; };
+      let far2 = farOf();
+      for (const q of cand) {
+        const [qx, qy] = pts[q];
+        const d2 = (qx - px) ** 2 + (qy - py) ** 2;
+        if (d2 >= 4 * far2) break; // sorted: no farther seed cuts the cell either
+        poly = clipHalf(poly, (px + qx) / 2, (py + qy) / 2, qx - px, qy - py);
+        if (poly.length < 3) break;
+        far2 = farOf();
+      }
+      if (poly.length < 3) break;
+      const far = Math.sqrt(far2);
+      // every seed not seen yet is at least ring * bucket away; it can only cut the cell when closer than 2 * far
+      if (ring * bucket >= 2 * far) break;
+    }
+    return poly;
+  });
+}
+
+function voronoi(s, hw, hh, height) {
+  const v = clamp01(s.sizeVar ?? 0);
+  const key = s.sizePattern === 'surface' && v > 0 ? null
+    : JSON.stringify([hw, hh, s.cell, s.gap, v, s.sizePattern, s.sizeFreq, s.sizeAngle, s.sizeInvert,
+      s.voronoiSeed, s.voronoiRegularity, s.sizePattern === 'centre' ? [s.centerX, s.centerY] : 0]);
+  if (key && voronoiCache.has(key)) return voronoiCache.get(key);
+  const size = voronoiSizeField(s, hw, hh, height);
+  const pitch = s.cell + s.gap;
+  const sMax = pitch * Math.pow(2, SIZE_RANGE * v);
+  const sMin = Math.max(MIN_VORONOI_PIECE + s.gap, pitch / Math.pow(2, SIZE_RANGE * v));
+  const bx = hw + 2.5 * sMax, by = hh + 2.5 * sMax;
+  const rnd = mulberry32(((s.voronoiSeed ?? 1) * 2654435761) >>> 0);
+  // Poisson-disk spacing that gives about the area of a hexagon of that pitch
+  const SPACING = 0.74;
+  const rad = (x, y) => SPACING * size(x, y);
+
+  // ---- Bridson's Poisson-disk sampling with a variable radius ----
+  const bucket = SPACING * sMin;
+  const reach = Math.ceil((SPACING * sMax) / bucket);
+  const hash = new Map();
+  const pts = [], radii = [], active = [];
+  const add = (x, y) => {
+    const k = pts.length; pts.push([x, y]); radii.push(rad(x, y)); active.push(k);
+    const kk = bkey(Math.floor(x / bucket), Math.floor(y / bucket));
+    let b = hash.get(kk); if (!b) hash.set(kk, b = []); b.push(k);
+  };
+  const ok = (x, y, r) => {
+    if (Math.abs(x) > bx || Math.abs(y) > by) return false;
+    const bi = Math.floor(x / bucket), bj = Math.floor(y / bucket);
+    for (let j = bj - reach; j <= bj + reach; j++) for (let i = bi - reach; i <= bi + reach; i++) {
+      const b = hash.get(bkey(i, j));
+      if (!b) continue;
+      for (const q of b) {
+        const need = Math.max(r, radii[q]);
+        if ((pts[q][0] - x) ** 2 + (pts[q][1] - y) ** 2 < need * need) return false;
+      }
+    }
+    return true;
+  };
+  add((rnd() - 0.5) * pitch, (rnd() - 0.5) * pitch);
+  while (active.length) {
+    const ai = Math.floor(rnd() * active.length), k = active[ai];
+    const [x0, y0] = pts[k], r0 = radii[k];
+    let placed = false;
+    for (let t = 0; t < 24; t++) {
+      const a = rnd() * 2 * Math.PI, d = r0 * (1 + rnd());
+      const x = x0 + d * Math.cos(a), y = y0 + d * Math.sin(a);
+      const r = rad(x, y);
+      if (ok(x, y, r)) { add(x, y); placed = true; break; }
+    }
+    if (!placed) { active[ai] = active[active.length - 1]; active.pop(); }
+  }
+
+  // ---- Lloyd relaxation, weighted by the size field (1 / size^2) ----
+  const iters = Math.round(clamp01(s.voronoiRegularity ?? 0.5) * 8);
+  const vbucket = Math.min(sMax, 1.5 * sMin);
+  let cells = voronoiCells(pts, bx, by, vbucket);
+  for (let it = 0; it < iters; it++) {
+    for (let k = 0; k < pts.length; k++) {
+      const poly = cells[k];
+      if (poly.length < 3) continue;
+      const [px, py] = pts[k];
+      let W = 0, X = 0, Y = 0;
+      for (let m = 0; m < poly.length; m++) {
+        const a = poly[m], b = poly[(m + 1) % poly.length];
+        const A = Math.abs((a[0] - px) * (b[1] - py) - (a[1] - py) * (b[0] - px)) / 2;
+        const gx = (px + a[0] + b[0]) / 3, gy = (py + a[1] + b[1]) / 3;
+        const sz = size(gx, gy), w = A / (sz * sz);
+        W += w; X += w * gx; Y += w * gy;
+      }
+      if (W > 0) pts[k] = [Math.max(-bx, Math.min(bx, X / W)), Math.max(-by, Math.min(by, Y / W))];
+    }
+    cells = voronoiCells(pts, bx, by, vbucket);
+  }
+
+  const out = finish(cells.filter((p) => p.length >= 3), hw, hh, hexArea(pitch)).map((c) => ({
+    ...c, size: Math.sqrt((2 * polygonArea(c.poly)) / S3) - s.gap,
+  }));
+  if (key) {
+    if (voronoiCache.size > 8) voronoiCache.clear();
+    voronoiCache.set(key, out);
+  }
+  return out;
 }

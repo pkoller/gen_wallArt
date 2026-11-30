@@ -8,7 +8,14 @@ export const DEFAULTS = {
   shape: 'rect',        // rect | oval | hexagon | arch
   width: 600,           // mm
   height: 450,          // mm
-  grid: 'hex',          // hex | square | triangle | hat | house | cairo | trihex | floret (tilings.js)
+  grid: 'hex',          // hex | square | triangle | hat | house | cairo | trihex | floret | voronoi (tilings.js)
+  voronoiSeed: 1,       // voronoi: which cell layout
+  voronoiRegularity: 0.5, // voronoi: 0 = raw, organic cells, 1 = calm, even cells
+  sizeVar: 0.5,         // voronoi: 0 = all about the piece size, 1 = from about 1/3 to 3x
+  sizePattern: 'noise', // voronoi: where pieces get bigger (SIZE_PATTERNS in tilings.js)
+  sizeFreq: 1.5,        // voronoi, patches: how many
+  sizeAngle: 0,         // voronoi, gradient: towards which side pieces get bigger (degrees)
+  sizeInvert: false,    // voronoi: swap big and small
   cell: 50,             // piece size across flats, mm
   gap: 1.5,             // gap between neighbouring pieces, mm
   edgeCut: 0,           // mm: trim the outer pieces along the outline moved this far inward (0 = off)
@@ -550,7 +557,7 @@ export function buildLayout(s, image, opts = {}) {
   // the grid's cells inside the panel, each shrunk by half the gap to piece size
   // (cell: around the piece centre, CCW; R: circumradius; inR: inscribed radius)
   const cells = [];
-  for (const c of gridCells(s, s.width / 2, s.height / 2)) {
+  for (const c of gridCells(s, s.width / 2, s.height / 2, (u, v) => fields.height(u, v))) {
     const cell = insetConvex(c.poly.map(([x, y]) => [x - c.x, y - c.y]), s.gap / 2);
     const R = Math.max(...cell.map(([x, y]) => Math.hypot(x, y)));
     if (!insideShape(s, c.x, c.y, R)) continue;
@@ -569,7 +576,8 @@ export function buildLayout(s, image, opts = {}) {
   const pieces = [];
   let trimmed = 0, dropped = 0;
   {
-    for (const { i, j, x, y, cell, R, inR } of cells) {
+    for (const { i, j, x, y, cell, R, inR, size } of cells) {
+      const d = size || s.cell; // this piece's size (Voronoi pieces each have their own)
       const cellArea = polygonArea(cell);
       const u = x / half, v = y / half;
       const f = fields.height(u, v);
@@ -578,7 +586,7 @@ export function buildLayout(s, image, opts = {}) {
       const color = fields.colour(u, v, f, theta, i, j);
       const h = s.minHeight + (s.maxHeight - s.minHeight) * f;
       const rho = (d / 2) * s.bladeSize;
-      const p = { i, j, x, y, f, h, theta, twist, color, rho, R, inR, cell };
+      const p = { i, j, x, y, f, h, theta, twist, color, rho, R, inR, cell, size: d };
       const rel = cut ? cut.map(([cx, cy]) => [cx - x, cy - y]) : null; // cut line, piece-relative
       if (cut) {
         // trim pieces that reach past the cut line; drop slivers

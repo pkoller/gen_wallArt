@@ -12,7 +12,7 @@ import { FILAMENTS, BRANDS, BRAND_IDS, brandFilaments, setActiveBrands, snapPale
 import { suggestFileName, cleanFileName } from './filename.js';
 import { estimatePrice, formatPrice } from './pricing.js';
 import { randomLook, randomBlock, RANDOM_BLOCKS, fitSockets } from './randomize.js';
-import { GRIDS } from './tilings.js';
+import { GRIDS, SIZE_PATTERNS } from './tilings.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 // Curated palettes, ordered dark -> light so "By height" reads as depth.
@@ -73,6 +73,16 @@ const SECTIONS = [
     { k: 'height', t: 'range', label: 'Height (mm)', min: 150, max: 2000, step: 10 },
     { k: 'grid', t: 'select', label: 'Grid', options: opts(GRIDS) },
     { k: 'cell', t: 'range', label: 'Piece size (mm)', min: 25, max: 100, step: 1 },
+    { k: 'voronoiRegularity', t: 'range', label: 'Regularity', min: 0, max: 1, step: 0.05, show: () => S.grid === 'voronoi',
+      title: '0 = wild, organic cells; 1 = calm, even cells, almost a honeycomb' },
+    { k: 'sizeVar', t: 'range', label: 'Size variation', min: 0, max: 1, step: 0.01, show: () => S.grid === 'voronoi',
+      title: 'Bigger and smaller pieces in one design: 0 = all about the piece size, 1 = from about a third to three times it (never under 18 mm)' },
+    { k: 'sizePattern', t: 'select', label: 'Size pattern', options: opts(SIZE_PATTERNS), show: () => S.grid === 'voronoi' && S.sizeVar > 0 },
+    { k: 'sizeFreq', t: 'range', label: 'Patch frequency', min: 0.3, max: 5, step: 0.05, show: () => S.grid === 'voronoi' && S.sizeVar > 0 && (S.sizePattern || 'noise') === 'noise' },
+    { k: 'sizeAngle', t: 'range', label: 'Gradient angle (°)', min: 0, max: 360, step: 1, show: () => S.grid === 'voronoi' && S.sizeVar > 0 && S.sizePattern === 'ramp' },
+    { k: 'sizeInvert', t: 'check', label: 'Swap big and small', show: () => S.grid === 'voronoi' && S.sizeVar > 0 },
+    { k: 'voronoiSeed', t: 'range', label: 'Cell layout', min: 1, max: 999, step: 1, show: () => S.grid === 'voronoi',
+      title: 'Another arrangement of the same kind of cells' },
     { k: 'gap', t: 'range', label: 'Gap (mm)', min: 0.5, max: 10, step: 0.5 },
     { k: 'edgeCut', t: 'range', label: 'Edge cut (mm)', min: 0, max: 100, step: 1 },
     { k: 'edgeBladesFree', t: 'check', label: 'Blades may grow past the cut', show: () => S.edgeCut > 0 },
