@@ -23,7 +23,9 @@ Everything runs client-side. There is no server, account or build step.
   - colour: by height, rings, stripes, noise, direction, random, image
 - **Blades and base plates:** every base plate is its grid cell (thickness and
   size adjustable) and every blade starts right on it (footprint size), with a
-  tip cut for flat tops and concavity for hollow or bulging sides. Blades that
+  tip cut for flat tops and concavity for hollow or bulging sides. *Tip count*
+  2–6 turns a blade into a crown: its top splits into that many points with V
+  notches between them (*Notch depth*, from none down to the base plate). Blades that
   would touch a neighbour are shortened automatically. With a tip cut, *Smooth tops*
   tilts every flat top so its corners follow a smooth surface through the tips
   around it; at tip cut 1 the corners also meet their neighbours' (in place and

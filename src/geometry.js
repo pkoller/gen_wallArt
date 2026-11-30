@@ -1,5 +1,5 @@
 // Piece meshes (indexed triangles), shared by the preview and the 3MF export.
-import { bladeFootprint, ringPoint, apexPoint, pieceBase } from './layout.js';
+import { bladeFootprint, ringPoint, apexPoint, pieceBase, crownPoint } from './layout.js';
 import { baseOutline, baseThickness, triangulate, ccw, bladeIsBase } from './shapes.js';
 
 // Adds a closed extrusion of `poly` (CCW, local mm) from z0 to z1.
@@ -60,6 +60,12 @@ export function pieceParts(s, p) {
   // (and curved sides or a bent blade need rings too)
   const rings = Math.max(twistRings, (s.concavity || 0) !== 0 || (s.bendy && p.L > 0) ? 14 : 1);
   const sharp = ct <= 0.001;
+  const cr = p.crown;
+  if (cr) {
+    crownLoft(s, p, foot, verts, tris, ring, rings, sharp);
+    parts.push({ verts, tris });
+    return parts;
+  }
   const last = sharp ? rings - 1 : rings; // a sharp blade ends in an apex instead of a ring
   let prev = ring;
   for (let r = 1; r <= last; r++) {
@@ -88,6 +94,52 @@ export function pieceParts(s, p) {
   }
   parts.push({ verts, tris });
   return parts;
+}
+
+// A crowned blade: the loft up to the notch bottom (t0), then every wedge of
+// that section lofted on to its own point (or flat top), sharing the ring at t0
+// and the centre point there with its neighbours. `prev` is the ring the loft
+// starts from.
+function crownLoft(s, p, foot, verts, tris, prev, rings, sharp) {
+  const cr = p.crown, t0 = cr.t0, n = foot.length;
+  const side = (A, B) => {
+    for (let k = 0; k < A.length; k++) {
+      const a = k, b = (k + 1) % A.length;
+      tris.push([A[a], A[b], B[b]]);
+      tris.push([A[a], B[b], B[a]]);
+    }
+  };
+  const ringAt = (k0) => foot.map((_, k) => k0 + k);
+  const Rb = t0 > 1e-6 ? Math.max(1, Math.ceil(rings * t0)) : 0;
+  for (let r = 1; r <= Rb; r++) {
+    const o = verts.length;
+    for (let k = 0; k < n; k++) verts.push(crownPoint(s, p, (t0 * r) / Rb, ...foot[k]));
+    side(ringAt(prev), ringAt(o));
+    prev = o;
+  }
+  const [cx, cy] = p.lc || [0, 0];
+  const centre = verts.length;
+  verts.push(crownPoint(s, p, t0, cx, cy));
+  const Rw = Math.max(1, Math.ceil(rings * (1 - t0)));
+  cr.wedges.forEach((idx, j) => {
+    const pts = idx.map((k) => (k < 0 ? [cx, cy] : foot[k]));
+    let base = idx.map((k) => (k < 0 ? centre : prev + k));
+    const last = sharp ? Rw - 1 : Rw;
+    for (let r = 1; r <= last; r++) {
+      const t = t0 + ((1 - t0) * r) / Rw, o = verts.length;
+      for (const [x, y] of pts) verts.push(crownPoint(s, p, t, x, y, j));
+      const next = pts.map((_, k) => o + k);
+      side(base, next);
+      base = next;
+    }
+    if (sharp) {
+      const apex = verts.length;
+      verts.push(crownPoint(s, p, 1, cx + cr.c[j][0], cy + cr.c[j][1], j));
+      for (let k = 0; k < base.length; k++) tris.push([base[k], base[(k + 1) % base.length], apex]);
+    } else {
+      for (const [a, b, c] of triangulate(pts)) tris.push([base[a], base[b], base[c]]); // flat top
+    }
+  });
 }
 
 export function rotateMesh(m, rot) {

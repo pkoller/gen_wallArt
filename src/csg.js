@@ -171,7 +171,9 @@ function bladeSection(s, p, z) {
     let lo = 0, hi = 1;
     for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (f(m) < z) lo = m; else hi = m; }
     const cs = Math.cos(p.theta), sn = Math.sin(p.theta);
-    poly = p.foot.map((_, k) => { const [x, y] = ringPoint(s, p, hi, k); return [x * cs - y * sn, x * sn + y * cs]; });
+    // above a crown's notches the middle is open: no section to hold a socket
+    if (p.crown && hi > p.crown.t0) poly = null;
+    else poly = p.foot.map((_, k) => { const [x, y] = ringPoint(s, p, hi, k); return [x * cs - y * sn, x * sn + y * cs]; });
   }
   c.at.set(key, poly);
   return poly;

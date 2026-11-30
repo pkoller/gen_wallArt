@@ -84,7 +84,10 @@ const SECTIONS = [
   ['Blade shape', [
     { k: 'bladeSize', t: 'range', label: 'Footprint size', min: 0.3, max: 1, step: 0.01 },
     { k: 'tipCut', t: 'range', label: 'Tip cut', min: 0, max: 1, step: 0.01 },
-    { k: 'smoothTops', t: 'check', label: 'Smooth tops (even surface)', show: () => S.tipCut > 0.001 },
+    { k: 'tipCount', t: 'range', label: 'Tip count', min: 1, max: 6, step: 1 },
+    { k: 'notchDepth', t: 'range', label: 'Notch depth', min: 0, max: 1, step: 0.01, show: () => S.tipCount > 1,
+      title: 'How deep the V notches between the tips reach: 0 = none, 1 = down to the base plate' },
+    { k: 'smoothTops', t: 'check', label: 'Smooth tops (even surface)', show: () => S.tipCut > 0.001 && !(S.tipCount > 1 && S.notchDepth > 0.001) },
     { k: 'concavity', t: 'range', label: 'Concavity', min: -1, max: 3, step: 0.05 },
   ]],
   ['Twist', [

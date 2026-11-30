@@ -36,6 +36,8 @@ export const DEFAULTS = {
   // blade
   bladeSize: 1,         // footprint size; 1 = touches the cell edge (or the base edge when snapped)
   tipCut: 0,
+  tipCount: 1,          // points of the blade: 2..6 split its top into a crown
+  notchDepth: 0.35,     // with several tips: depth of the V notches between them, fraction of the blade height
   smoothTops: false,    // with a tip cut: tops tilt into one even surface (at tip cut 1 the corners also meet)
   concavity: 0,         // side profile: 0 straight, >0 hollow, <0 bulging
   twistAngle: 0,        // degrees the blade turns from bottom to top
@@ -200,24 +202,102 @@ export function leanAt(s, t) {
 // edge moves out by leanAt(t) * L, minus what the tip cut pulls it in
 // (t * (1 - tipCut) * mFront, mFront = front-most footprint point), and that
 // must stay below the height there + slack (45 degrees).
-export function maxLean(s, h, mFront) {
+// A crowned blade (p.crown) pulls its front in less near the top: pass p to
+// measure it on the real loft.
+export function maxLean(s, h, mFront, p) {
   let best = Infinity;
   const pull = (1 - s.tipCut) * mFront;
+  const flat = p && p.crown ? { ...p, L: 0, twist: 0 } : null;
   for (let k = 1; k <= 40; k++) {
     const t = k / 40;
-    best = Math.min(best, (profile(s, t) * h + OVERHANG_SLACK + t * pull) / leanAt(s, t));
+    const back = flat ? mFront - Math.max(...p.foot.map(([fx, fy]) => loftPoint(s, flat, t, fx, fy)[0])) : t * pull;
+    best = Math.min(best, (profile(s, t) * h + OVERHANG_SLACK + back) / leanAt(s, t));
   }
   return best;
 }
 
+// Crown (s.tipCount > 1): up to loft level t0 the blade is lofted as usual.
+// There its cross-section splits into tipCount wedges around the loft centre
+// (sector borders at b0 + j * step), and above t0 each wedge lofts on to its
+// own point over its centroid (or shrinks towards it by the tip cut), so V
+// notches open between the points, down to t0. Sets the footprint with the
+// points where the borders cross it added, and returns { N, t0, sc0, b0, step,
+// c: wedge centroids (relative to the loft centre), wedges: footprint indices,
+// -1 = the centre }, or null.
+function crownOf(s, p) {
+  const N = Math.round(s.tipCount || 1), d = Math.min(1, s.notchDepth || 0);
+  if (N < 2 || d <= 0.001) return null;
+  const e = profileExponent(s);
+  const t0 = Math.pow(1 - d, 1 / e); // profile(t0) = 1 - notch depth
+  const [cx, cy] = p.lc || [0, 0];
+  const step = (2 * Math.PI) / N, b0 = Math.PI / 2 + step / 2; // one point straight up
+  const foot = p.foot, n = foot.length, EPS = 1e-6;
+  const cross = (ax, ay, bx, by) => ax * by - ay * bx;
+  const hits = foot.map(() => []); // per edge: [s along the edge, border j]
+  for (let j = 0; j < N; j++) {
+    const a = b0 + j * step, ux = Math.cos(a), uy = Math.sin(a);
+    let best = null;
+    for (let k = 0; k < n; k++) {
+      const A = foot[k], B = foot[(k + 1) % n];
+      const ex = B[0] - A[0], ey = B[1] - A[1], wx = A[0] - cx, wy = A[1] - cy;
+      const den = cross(ux, uy, ex, ey);
+      if (Math.abs(den) < 1e-12) continue;
+      const r = cross(wx, wy, ex, ey) / den, u = cross(wx, wy, ux, uy) / den;
+      if (r > EPS && u >= -EPS && u <= 1 + EPS && (!best || r < best.r)) best = { r, k, u };
+    }
+    if (!best) return null;
+    if (best.u > 1 - EPS) hits[(best.k + 1) % n].push([0, j]);
+    else hits[best.k].push([Math.max(0, best.u), j]);
+  }
+  const out = [], at = new Array(N);
+  for (let k = 0; k < n; k++) {
+    const A = foot[k], B = foot[(k + 1) % n];
+    out.push(A);
+    for (const [u, j] of hits[k].sort((x, y) => x[0] - y[0])) {
+      if (u < EPS) { at[j] = out.length - 1; continue; }
+      out.push([A[0] + (B[0] - A[0]) * u, A[1] + (B[1] - A[1]) * u]);
+      at[j] = out.length - 1;
+    }
+  }
+  // the borders must cross the outline in turn (a footprint star-shaped about its centre)
+  const m = out.length, rel = (i) => (at[i] - at[0] + m) % m;
+  for (let j = 1; j < N; j++) if (!(rel(j) > rel(j - 1))) return null;
+  const wedges = [], c = [];
+  for (let j = 0; j < N; j++) {
+    const idx = [-1];
+    for (let i = at[j]; ; i = (i + 1) % m) { idx.push(i); if (i === at[(j + 1) % N]) break; }
+    wedges.push(idx);
+    c.push(polygonCentroid(idx.map((i) => (i < 0 ? [0, 0] : [out[i][0] - cx, out[i][1] - cy]))));
+  }
+  p.foot = out;
+  return { N, t0, sc0: 1 - t0 * (1 - s.tipCut), b0, step, c, wedges };
+}
+// Which wedge of the crown a point (relative to the loft centre) is in.
+export function crownSector(cr, dx, dy) {
+  const a = (((Math.atan2(dy, dx) - cr.b0) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+  return Math.min(cr.N - 1, Math.floor(a / cr.step));
+}
+
 // The loft centre is the cell centre, or on a trimmed edge piece the middle of
 // what is left (p.lc, lean frame), so its blade rises over the piece itself.
-export function loftPoint(s, p, t, bx, by) {
-  const sc = 1 - t * (1 - s.tipCut);
+// j: the crown wedge the point belongs to (found from its direction if not given).
+export function loftPoint(s, p, t, bx, by, j) {
+  const cr = p.crown;
   const a = p.twist * t, c = Math.cos(a), sn = Math.sin(a);
   const [cx, cy] = p.lc || [0, 0];
-  const dx = bx - cx, dy = by - cy;
+  let dx = bx - cx, dy = by - cy, sc;
+  if (cr && t > cr.t0) {
+    if (j === undefined) j = crownSector(cr, dx, dy);
+    const w = 1 - ((t - cr.t0) / (1 - cr.t0)) * (1 - s.tipCut);
+    const [ox, oy] = cr.c[j];
+    dx = ox + (dx - ox) * w; dy = oy + (dy - oy) * w;
+    sc = cr.sc0;
+  } else sc = 1 - t * (1 - s.tipCut);
   return [cx + leanAt(s, t) * p.L + sc * (dx * c - dy * sn), cy + sc * (dx * sn + dy * c)];
+}
+// A point of crown wedge j at loft level t: [x, y, z], lean frame.
+export function crownPoint(s, p, t, bx, by, j) {
+  return [...loftPoint(s, p, t, bx, by, j), baseThickness(s) + profile(s, t) * p.h];
 }
 // Corner k of the footprint carried up to loft level t, with the tip snap
 // (p.snap: per corner [dx, dy, dz] at the tip, lean frame) blended in along
@@ -251,6 +331,22 @@ export function bladeTopLevel(s, q, X, Y) {
     const sc = 1 - t * (1 - s.tipCut);
     const [qcx, qcy] = q.lc || [0, 0];
     const lean = leanAt(s, t) * q.L;
+    const cr = q.crown;
+    if (cr && t > cr.t0) {
+      // undo lean, twist and the shrink up to t0, then each wedge's own shrink
+      if (cr.sc0 < 1e-3) continue;
+      const px = (lx - qcx - lean) / cr.sc0, py = (ly - qcy) / cr.sc0;
+      const a = -q.twist * t, c2 = Math.cos(a), s2 = Math.sin(a);
+      const rx = px * c2 - py * s2, ry = px * s2 + py * c2;
+      const w = 1 - ((t - cr.t0) / (1 - cr.t0)) * (1 - s.tipCut);
+      for (let j = 0; j < cr.N; j++) {
+        const [ox, oy] = cr.c[j];
+        if (w < 1e-3) { if (Math.hypot(rx - ox, ry - oy) * cr.sc0 < 0.5) return t; continue; }
+        const fx = ox + (rx - ox) / w, fy = oy + (ry - oy) / w;
+        if (crownSector(cr, fx, fy) === j && pointInPolygon(qcx + fx, qcy + fy, foot)) return t;
+      }
+      continue;
+    }
     if (sc < 1e-3) { if (Math.hypot(lx - qcx - lean, ly - qcy) < 0.5) return t; continue; }
     const px = (lx - qcx - lean) / sc, py = (ly - qcy) / sc;
     const a = -q.twist * t, c2 = Math.cos(a), s2 = Math.sin(a);
@@ -482,6 +578,7 @@ export function buildLayout(s, image, opts = {}) {
       p.foot = bladeFootprint(s, p);
       if (p.foot.length < 3 || polygonArea(p.foot) < 1) { dropped++; continue; }
       if (p.anchor && !p.freeBlade) p.lc = toLean([p.anchor], theta)[0];
+      p.crown = crownOf(s, p); // several tips: adds the wedge borders to p.foot
       p.rmax = Math.max(...p.foot.map(([fx, fy]) => Math.hypot(fx, fy)));
       const mFront = Math.max(...p.foot.map(([fx]) => fx)); // front-most footprint point, mm
       // printability: the front of the blade may overhang by at most 45 degrees
@@ -499,9 +596,9 @@ export function buildLayout(s, image, opts = {}) {
       const mFrontTip = p.freeBlade
         ? Math.max(...bladeFootprint(s, { ...p, cut: undefined, snapClip: undefined, foot: undefined }).map(([fx]) => fx))
         : mFront;
-      p.L = Math.max(0, Math.min(p.Lwant, maxLean(s, h, mFrontTip)));
+      p.L = Math.max(0, Math.min(p.Lwant, maxLean(s, h, mFrontTip, p.freeBlade ? undefined : p)));
       // ...which may overhang its trimmed base more than 45 degrees: those need supports
-      if (p.freeBlade) p.overhangsBase = p.L > maxLean(s, h, mFront) + 0.01;
+      if (p.freeBlade) p.overhangsBase = p.L > maxLean(s, h, mFront, p) + 0.01;
       // with an edge cut, no part of a blade may reach over the cut line
       if (rel && !s.edgeBladesFree) { p.rel = rel; fitInsideCut(s, p); }
       pieces.push(p);
@@ -620,7 +717,8 @@ export function buildLayout(s, image, opts = {}) {
   // the no-touch pass may have changed lean or twist: re-check the cut line
   for (const p of pieces) if (p.rel && fitInsideCut(s, p)) setExt(p);
 
-  if (s.smoothTops && cTop > 0.001) smoothTops(s, pieces, pitch);
+  const smooth = !!(s.smoothTops && cTop > 0.001 && !pieces.some((p) => p.crown)); // crowns keep their points
+  if (smooth) smoothTops(s, pieces, pitch);
 
   // a strong twist on a short blade makes its sides overhang more than ~45 degrees
   // (the outline shrinks towards the tip, so a corner travels about rmax * twist * (1 + tipCut) / 2 sideways)
@@ -641,7 +739,7 @@ export function buildLayout(s, image, opts = {}) {
     twistKept: pieces.filter((p) => p.twistKept).length,
     cutLimited: pieces.filter((p) => p.cutLimited).length,
     snapped: pieces.filter((p) => p.snapped).length,
-    smooth: !!(s.smoothTops && cTop > 0.001),
+    smooth,
     // final check on the finished blades, denser than the one above; slower,
     // so the app runs it after the picture is drawn. Pieces that still touch.
     touchCheck: () => pieces.filter((p) => touching(p, true)).map((p) => p.n),
