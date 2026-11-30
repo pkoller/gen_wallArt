@@ -6,6 +6,8 @@ import { baseOutline, baseThickness } from './shapes.js';
 import { pieceSolid, mountPoint, numberPlacement } from './csg.js';
 import { tileSolid, connectorSolid, bowtieOutline, keyholeSVG } from './tiles.js';
 import { boardTemplate } from './template.js';
+import { boardOutline, boardContent, WOODS } from './board.js';
+import { triangulate, ccw } from './shapes.js';
 
 const MARGIN = 6;         // mm from the plate edge
 
@@ -385,6 +387,50 @@ ${parts.join('\n')}
 </svg>`;
 }
 
+// ---------- wallart.3mf: the whole design assembled, as in the 3D viewer ----------
+// Closed prism of a polygon (panel mm) from z0 to z1.
+function prismMesh(poly, z0, z1) {
+  const pts = ccw(poly), n = pts.length, verts = [], tris = [];
+  for (const [x, y] of pts) verts.push([x, y, z0]);
+  for (const [x, y] of pts) verts.push([x, y, z1]);
+  for (const [a, b, c] of triangulate(pts)) { tris.push([a, c, b]); tris.push([n + a, n + b, n + c]); }
+  for (let k = 0; k < n; k++) { const a = k, b = (k + 1) % n; tris.push([a, b, n + b]); tris.push([a, n + b, n + a]); }
+  return { verts, tris };
+}
+// Copy of a mesh turned by rot around z and moved by (dx, dy, dz)
+function placedMesh(m, rot, dx, dy, dz = 0) {
+  const c = Math.cos(rot), sn = Math.sin(rot);
+  return { verts: m.verts.map(([x, y, z]) => [x * c - y * sn + dx, x * sn + y * c + dy, z + dz]), tris: m.tris };
+}
+// parts: [{ name, mesh, hex }] in the panel frame. One coloured object per part,
+// all in place; lifted so the lowest point sits on z = 0.
+function assembly3MF(title, parts) {
+  const cols = [...new Set(parts.map((p) => p.hex.toUpperCase()))];
+  let z0 = Infinity;
+  for (const p of parts) for (const v of p.mesh.verts) z0 = Math.min(z0, v[2]);
+  if (!isFinite(z0)) z0 = 0;
+  const res = [], items = [];
+  parts.forEach((p, k) => {
+    const id = k + 2;
+    const vs = p.mesh.verts.map((v) => `<vertex x="${f3(v[0])}" y="${f3(v[1])}" z="${f3(v[2] - z0)}"/>`).join('');
+    const ts = p.mesh.tris.map((tr) => `<triangle v1="${tr[0]}" v2="${tr[1]}" v3="${tr[2]}"/>`).join('');
+    res.push(`<object id="${id}" type="model" name="${xmlEsc(p.name)}" pid="1" pindex="${cols.indexOf(p.hex.toUpperCase())}"><mesh><vertices>${vs}</vertices><triangles>${ts}</triangles></mesh></object>`);
+    items.push(`<item objectid="${id}"/>`);
+  });
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+<metadata name="Title">${xmlEsc(title)}</metadata>
+<metadata name="Application">gen_wallArt</metadata>
+<resources>
+<basematerials id="1">${cols.map((c) => `<base name="${xmlEsc(colourLabel(c.toLowerCase()))}" displaycolor="${c}FF"/>`).join('')}</basematerials>
+${res.join('\n')}
+</resources>
+<build>
+${items.join('\n')}
+</build>
+</model>`;
+}
+
 const pause = () => new Promise((r) => setTimeout(r, 0));
 const pad = (n) => String(n).padStart(2, '0');
 
@@ -396,6 +442,7 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
   const zip = new JSZip();
   const solid = W && (s.backNumbers || s.clickMount);
   const notes = [];
+  const assembled = []; // wallart.3mf: every part where it sits on the wall
   let plateNo = 0;
   // the same plates again, grouped by filament colour (one Bambu project each)
   const byColour = new Map();
@@ -415,6 +462,7 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
       let mesh;
       try { mesh = solid ? pieceSolid(W, s, it.piece) : pieceMesh(s, it.piece, 0); }
       catch (e) { mesh = pieceMesh(s, it.piece, 0); notes.push(`Piece ${it.piece.n}: could not cut number/socket (${e.message || e})`); }
+      assembled.push({ name: 'Piece ' + String(it.piece.n).padStart(4, '0'), mesh: placedMesh(mesh, it.piece.theta, it.piece.x, it.piece.y), hex: pl.hex });
       if (it.rot) mesh = { verts: mesh.verts.map(([x, y, z]) => [x * Math.cos(it.rot) - y * Math.sin(it.rot), x * Math.sin(it.rot) + y * Math.cos(it.rot), z]), tris: mesh.tris };
       return { name: 'Piece ' + String(it.piece.n).padStart(4, '0'), mesh, x: it.x, y: it.y };
     });
@@ -437,6 +485,7 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
       const w = Math.max(...xs) - minX, h = Math.max(...ys) - minY;
       if (w > s.plateSize - 2 * MARGIN + 0.01 || h > s.plateSize - 2 * MARGIN + 0.01) notes.push(`Tile ${t.n} is ${w.toFixed(0)} x ${h.toFixed(0)} mm and may not fit the plate.`);
       const tileObjects = [{ name: `Tile ${t.n}`, mesh, x: MARGIN - minX, y: MARGIN - minY }];
+      assembled.push({ name: `Tile ${t.n}`, mesh: placedMesh(mesh, 0, 0, 0, -s.tileThickness), hex: s.tileColor });
       const tileName = `plate_${pad(++plateNo)}_tile${pad(t.n)}`;
       zip.file(tileName + '.3mf', await make3MFBlob(model3MF(`Wall tile ${t.n}`, s.tileColor, tileObjects)));
       collect(s.tileColor, tileName, tileObjects, 'back');
@@ -479,6 +528,21 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
       zip.file('combined/' + file, await bambuProject(`gen_wallArt ${colourLabel(g.hex)}`, g.hex, g.plates, profile));
       combined.push({ file, plates: g.plates.length, hex: g.hex });
     }
+  }
+
+  // wallart.3mf: the design put together as in the 3D viewer (blades on their
+  // tiles, the wooden board behind when it is shown)
+  if (assembled.length) {
+    onProgress('Assembled model');
+    await pause();
+    const T = tileCount ? s.tileThickness : s.board ? 0 : 4;
+    if (s.board) {
+      const wood = WOODS[s.wood] || WOODS.oak;
+      assembled.push({ name: 'Wooden board', mesh: prismMesh(boardOutline(s, boardContent(s, layout, tileCount ? tiles : null)), -T - s.boardThickness, -T), hex: wood.light });
+    } else if (!tileCount && s.mount) {
+      assembled.push({ name: 'Backing', mesh: prismMesh(layout.cut || shapeOutline(s), -4, 0), hex: '#f4f2ee' });
+    }
+    zip.file('wallart.3mf', await make3MFBlob(assembly3MF('gen_wallArt', assembled)));
   }
 
   zip.file('assembly_map.svg', assemblySVG(s, layout, tiles));
@@ -525,6 +589,7 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
     '', 'Parts', ...parts,
     `  Filament: about ${est.grams.toFixed(0)} g ${mat} in all (${est.metres.toFixed(0)} m of 1.75 mm) at ${s.wallThickness} mm walls, ${s.topBottom} mm top/bottom, ${s.infill} % infill`,
   ];
+  if (assembled.length) lines.push('', 'wallart.3mf is the whole design put together, as in the 3D viewer: every part in its place and colour. It is for looking at (or rendering), not for printing in one go.');
   lines.push('', 'Printing',
     '- Open each .3mf in Bambu Studio, load the matching filament, slice and print.',
     '- The .svg next to each piece plate shows which numbered piece is where.');
