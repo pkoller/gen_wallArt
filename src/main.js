@@ -49,6 +49,7 @@ const PRESETS = {
   'Silk waves': { width: 800, height: 450, grid: 'hex', cell: 35, gap: 0.5, minHeight: 6, maxHeight: 30, heightPattern: 'waves', heightFreq: 1.1, heightAngle: 20, tipCut: 1, smoothTops: true, dirPattern: 'fixed', reach: 0, colorMode: 'height', colorCount: 4, palette: ['#2e3440', '#4c566a', '#88a0b5', '#d8dee9', '#eceff4', '#bf616a'], tileThickness: 3, tileColor: '#ababab', board: true, boardThickness: 6, boardMargin: 30, wood: 'ash' },
   'Lava': { width: 1540, height: 1280, gap: 0.5, minHeight: 24, maxHeight: 71, heightPattern: 'noise', heightFreq: 1.25, heightInvert: true, centerX: -0.95, tipCut: 0.04, concavity: 0.7, dirPattern: 'downhill', reach: 0.91, colorCount: 4, colorFreq: 2.5, palette: ['#3b1f14', '#7a2e17', '#b8531e', '#e08e2b', '#f1c27d', '#5e6b2f'], seed: 42, tileThickness: 3, tileColor: '#a6a9aa', boardThickness: 6, boardMargin: 30, wood: 'pine' },
   'Pastel': { shape: 'oval', width: 210, height: 210, grid: 'trihex', cell: 35, gap: 0.5, edgeCut: 24, minHeight: 23, maxHeight: 43, heightFreq: 1.05, heightPhase: 0.49, heightAngle: 182, bladeSize: 0.99, tipCut: 0.06, concavity: 0.5, twistPattern: 'noise', twistFreq: 2.1, dirAngle: 52, dirTwist: -1.85, dirFreq: 1.3, reach: 1.13, colorFreq: 3.4, colorAngle: 159, palette: ['#fbd1a2', '#c1e7c4', '#d9c2f0', '#fff1a8', '#a7c7e7', '#f7b2bd'], seed: 22971, tileThickness: 2.9, tileColor: '#d1d3d5', screws: 4, rimWidth: 3.5, spokeWidth: 3.5, boardThickness: 6, boardMargin: 20, wood: 'black' },
+  'Ice cream cone': { shape: 'image', shapeImage: 'presets/ice-cream.png', shapeFill: 0.55, width: 600, height: 1067, grid: 'voronoi', voronoiRegularity: 0.85, sizeVar: 0.45, sizePattern: 'outline', cell: 49, gap: 1, minHeight: 16, maxHeight: 53, heightPattern: 'ramp', heightFreq: 0.7, heightPhase: 0.25, heightAngle: 90, dirCenterY: 0.43, tipCut: 0.25, smoothTops: true, concavity: 0.6, reach: 0.8, colorCount: 5, palette: ['#7d6556', '#ae835b', '#bb3d43', '#e4bd68', '#3f8e43', '#000001'], brands: ['bambu'], tileColor: '#ae835b', human: false },
 };
 
 // ---------- state ----------
@@ -242,7 +243,10 @@ function withoutObsolete(o) {
 function applyPreset(values) {
   requestFit();
   const brands = S.brands || [];
-  S = { ...structuredClone(DEFAULTS), ...withoutObsolete(structuredClone(values)) };
+  const { shapeImage, ...rest } = structuredClone(values);
+  S = { ...structuredClone(DEFAULTS), ...withoutObsolete(rest) };
+  // a preset with a picture as its shape (a saved design: keeps its palette)
+  if (shapeImage) setShapeImage(shapeImage);
   if (!('brands' in values)) { S.brands = [...brands]; S.palette = fitBrands(S.palette); }
   fitTile();
   syncControls(); schedule();
