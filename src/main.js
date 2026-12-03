@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { DEFAULTS, buildLayout, shapeOutline, OVERHANG_ERROR } from './layout.js';
 import { HEIGHT_PATTERNS, DIRECTION_PATTERNS, COLOR_MODES, TWIST_PATTERNS, createImageSampler, imagePlacement } from './fields.js';
 import { pieceMesh, rotateMesh } from './geometry.js';
+import { makeSilhouette, setSilhouette, getSilhouette, silColours, silColourIndex, mainColours } from './silhouette.js';
 import { packPlates, estimate, buildKit, assemblySVG, MATERIALS } from './export.js';
 import { loadManifold, socketTooShallow, fromManifold, numberPlacement, pieceSolid } from './csg.js';
 import { planTiles, tileSections, tileHoles, tileSolid } from './tiles.js';
@@ -55,6 +56,10 @@ let S = structuredClone(DEFAULTS);
 let imageEl = null;      // HTMLImageElement
 const usesImage = () => S.heightPattern === 'image' || S.colorMode === 'image';
 let imageDataURL = null;
+let shapeURL = null;     // the picture the panel takes its shape from (data URL)
+// the panel's shape and colours come from a picture
+const shapeSil = () => (S.shape === 'image' ? getSilhouette() : null);
+const shapeColoured = () => !!shapeSil();
 let layout = null;
 let tiles = null;   // { plan, sections, polygons } when wall tiles are on
 let Wasm = null;    // manifold-3d
@@ -70,9 +75,13 @@ const SECTIONS = [
     { k: 'craft', t: 'select', label: 'Made of', options: CRAFTS },
   ]],
   ['Panel', [
-    { k: 'shape', t: 'select', label: 'Shape', options: [['rect', 'Rectangle'], ['oval', 'Oval'], ['hexagon', 'Hexagon'], ['arch', 'Arch']] },
-    { k: 'width', t: 'range', label: 'Width (mm)', min: 150, max: 2000, step: 10 },
-    { k: 'height', t: 'range', label: 'Height (mm)', min: 150, max: 2000, step: 10 },
+    { k: 'shape', t: 'select', label: 'Shape', options: [['rect', 'Rectangle'], ['oval', 'Oval'], ['hexagon', 'Hexagon'], ['arch', 'Arch'], ['image', 'Image silhouette']], then: () => keepAspect('width') },
+    { k: 'shapeImage', t: 'shapefile', label: 'Shape image', show: () => S.shape === 'image',
+      title: 'A picture with a transparent or plain background: its outline becomes the panel, its colours the blades' },
+    { k: 'width', t: 'range', label: 'Width (mm)', min: 150, max: 2000, step: 10, then: () => keepAspect('width') },
+    { k: 'height', t: 'range', label: 'Height (mm)', min: 150, max: 2000, step: 10, then: () => keepAspect('height') },
+    { k: 'shapeFill', t: 'range', label: 'Edge pieces', min: 0.1, max: 0.95, step: 0.05, show: shapeColoured,
+      title: 'How much of a piece must lie inside the silhouette to be kept: low = pieces reach past the outline, high = they stay inside it' },
     { k: 'grid', t: 'select', label: 'Grid', options: opts(GRIDS) },
     { k: 'cell', t: 'range', label: 'Piece size (mm)', min: 25, max: 100, step: 1 },
     { k: 'voronoiRegularity', t: 'range', label: 'Regularity', min: 0, max: 1, step: 0.05, show: () => S.grid === 'voronoi',
@@ -85,8 +94,10 @@ const SECTIONS = [
     { k: 'sizeInvert', t: 'check', label: 'Swap big and small', show: () => S.grid === 'voronoi' && S.sizeVar > 0 },
     { k: 'voronoiSeed', t: 'range', label: 'Cell layout', min: 1, max: 999, step: 1, show: () => S.grid === 'voronoi',
       title: 'Another arrangement of the same kind of cells' },
+    { k: 'edgeRefine', t: 'range', label: 'Finer pieces at the edge', min: 0, max: 2, step: 1, show: () => S.grid !== 'voronoi',
+      title: 'Pieces cut by the outline give way to pieces half the size (2: then a quarter), so the shape is filled closer to its edge. Never under 18 mm. (Voronoi: Size pattern "Small along the outline")' },
     { k: 'gap', t: 'range', label: 'Gap (mm)', min: 0.5, max: 10, step: 0.5 },
-    { k: 'edgeCut', t: 'range', label: 'Edge cut (mm)', min: 0, max: 100, step: 1 },
+    { k: 'edgeCut', t: 'range', label: 'Edge cut (mm)', min: 0, max: 100, step: 1, show: () => S.shape !== 'image' },
     { k: 'edgeBladesFree', t: 'check', label: 'Blades may grow past the cut', show: () => S.edgeCut > 0 },
   ]],
   ['Base plate', [
@@ -139,15 +150,15 @@ const SECTIONS = [
     { k: 'bendy', t: 'check', label: 'Bendy (tip pulled, blade bends)', show: () => S.reach > 0 },
   ]],
   ['Colour', [
-    { k: 'colorMode', t: 'select', label: 'Mode', options: opts(COLOR_MODES) },
+    { k: 'colorMode', t: 'select', label: 'Mode', options: opts(COLOR_MODES), show: () => !shapeColoured() },
     { k: 'brands', t: 'brands', label: 'Filament maker', show: isPrint },
     { k: 'colorCount', t: 'range', label: 'Colours', min: 1, max: 6, step: 1 },
-    { k: 'palettes', t: 'palettes', label: 'Presets' },
+    { k: 'palettes', t: 'palettes', label: 'Presets', show: () => !shapeColoured() },
     { k: 'palette', t: 'palette', label: 'Palette' },
     { k: 'filaments', t: 'filaments', label: 'Filament', show: isPrint },
     { k: 'tileColor', t: 'tilecolour', label: 'Wall tiles', show: () => S.mount },
-    { k: 'colorFreq', t: 'range', label: 'Frequency', min: 0.2, max: 8, step: 0.1, show: () => ['rings', 'stripes', 'noise'].includes(S.colorMode) },
-    { k: 'colorAngle', t: 'range', label: 'Angle (°)', min: 0, max: 360, step: 1, show: () => ['stripes', 'direction'].includes(S.colorMode) },
+    { k: 'colorFreq', t: 'range', label: 'Frequency', min: 0.2, max: 8, step: 0.1, show: () => !shapeColoured() && ['rings', 'stripes', 'noise'].includes(S.colorMode) },
+    { k: 'colorAngle', t: 'range', label: 'Angle (°)', min: 0, max: 360, step: 1, show: () => !shapeColoured() && ['stripes', 'direction'].includes(S.colorMode) },
   ]],
   ['Randomness', [
     { k: 'seed', t: 'seed', label: 'Seed' },
@@ -345,6 +356,7 @@ function buildControls() {
             if (S.craft === 'wood') { S.colorCount = 1; S.palette[0] = '#e3c69c'; }
             S.palette = fitBrands(S.palette); fitTile(); syncControls();
           }
+          if (c.then) { c.then(); syncControls(); }
           refreshVisibility(); schedule();
         };
       } else if (c.t === 'range') {
@@ -352,13 +364,14 @@ function buildControls() {
         Object.assign(input, { type: 'range', min: c.min, max: c.max, step: c.step });
         out = document.createElement('input');
         Object.assign(out, { type: 'number', step: 'any', className: 'num' });
-        input.oninput = () => { S[c.k] = Number(input.value); out.value = input.value; refreshVisibility(); schedule(); };
+        input.oninput = () => { S[c.k] = Number(input.value); out.value = input.value; if (c.then) { c.then(); syncControls(); } refreshVisibility(); schedule(); };
         // typed numbers may go past the slider's range (only kept above zero where needed)
         out.oninput = () => {
           const v = parseFloat(out.value.replace(',', '.'));
           if (!Number.isFinite(v)) return;
           S[c.k] = c.step >= 1 && Number.isInteger(c.step) && ['colorCount', 'spiralArms'].includes(c.k) ? Math.round(v) : v;
           input.value = v;
+          if (c.then) { c.then(); for (const r of rows) if (r.c.t === 'range' && r.c !== c) { r.input.value = S[r.c.k]; r.out.value = S[r.c.k]; } }
           refreshVisibility(); schedule();
         };
         out.onchange = () => { out.value = S[c.k]; };
@@ -484,6 +497,17 @@ function buildControls() {
         fit.title = 'Give the panel the proportions of the picture (the width stays where it can), so the whole picture is on it';
         fit.onclick = fitPanelToImage;
         input.append(file, fit);
+      } else if (c.t === 'shapefile') {
+        input = document.createElement('input');
+        input.type = 'file';
+        input.accept = 'image/*';
+        input.onchange = () => {
+          const f = input.files[0];
+          if (!f) return;
+          const fr = new FileReader();
+          fr.onload = () => setShapeImage(fr.result, true);
+          fr.readAsDataURL(f);
+        };
       }
       row.appendChild(input);
       if (out) row.appendChild(out);
@@ -568,6 +592,48 @@ function setImage(url, takeColours = false) {
   img.src = url;
 }
 
+// The panel takes its shape from a picture: its silhouette (see silhouette.js).
+// fresh: picked just now (not from a saved design): the panel switches to it,
+// gets its proportions, and the pieces along the outline get smaller.
+function setShapeImage(url, fresh = false) {
+  const img = new Image();
+  img.onload = () => {
+    const sil = makeSilhouette(img);
+    if (!sil) { alert('No shape found in this picture: it seems to be all background.'); return; }
+    setSilhouette(sil); shapeURL = url;
+    if (fresh) {
+      S.shape = 'image';
+      if (S.grid === 'voronoi') { if (S.sizeVar > 0) S.sizePattern = 'outline'; } else if (!S.edgeRefine) S.edgeRefine = 1;
+      keepAspect('width');
+      requestFit();
+    }
+    syncControls(); schedule();
+  };
+  img.src = url;
+}
+const ctrlOf = (k) => SECTIONS.flatMap(([, cs]) => cs).find((c) => c.k === k);
+// A picture as the panel shape keeps its proportions: width and height move together
+function keepAspect(changed) {
+  const sil = shapeSil();
+  if (!sil) return;
+  const W = ctrlOf('width'), H = ctrlOf('height'), a = sil.aspect;
+  if (changed === 'height') S.width = Math.round(S.height * a); else S.height = Math.round(S.width / a);
+  const fit = (w) => { S.width = Math.round(w); S.height = Math.round(w / a); };
+  if (S.height > H.max) fit(H.max * a);
+  if (S.height < H.min) fit(H.min * a);
+  if (S.width > W.max) fit(W.max);
+  if (S.width < W.min) fit(W.min);
+}
+// The shape picture's main colours for the current colour count (kept until either changes)
+let shapeCols = null;
+function shapeColours() {
+  const sil = shapeSil();
+  if (!sil) return null;
+  const n = Math.max(1, S.colorCount);
+  if (!shapeCols || shapeCols.sil !== sil || shapeCols.n !== n) shapeCols = { sil, n, refs: silColours(sil, n) };
+  return shapeCols.refs.length ? shapeCols : null;
+}
+
 // Panel proportions = the picture's: the width stays (unless the height would
 // leave its slider's range), the picture goes back to centred at zoom 1, so it
 // covers the panel exactly: all of it is on the art.
@@ -603,30 +669,7 @@ function imageColours(img, n) {
   ctx.drawImage(img, 0, 0, W, H);
   const d = ctx.getImageData(0, 0, W, H).data, px = [];
   for (let k = 0; k < d.length; k += 4) if (d[k + 3] >= 128) px.push([d[k], d[k + 1], d[k + 2]]);
-  if (!px.length) return [];
-  const dist = (a, b) => (a[0] - b[0]) ** 2 * 0.3 + (a[1] - b[1]) ** 2 * 0.59 + (a[2] - b[2]) ** 2 * 0.11;
-  // start: the darkest pixel, then each time the pixel farthest from the chosen ones
-  const lum = (p) => 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
-  const centres = [px.reduce((a, b) => (lum(b) < lum(a) ? b : a)).slice()];
-  const near = px.map((p) => dist(p, centres[0]));
-  while (centres.length < n) {
-    let fi = 0;
-    for (let k = 1; k < px.length; k++) if (near[k] > near[fi]) fi = k;
-    if (near[fi] < 1) break; // fewer distinct colours than asked
-    centres.push(px[fi].slice());
-    px.forEach((p, k) => { near[k] = Math.min(near[k], dist(p, centres[centres.length - 1])); });
-  }
-  for (let it = 0; it < 12; it++) {
-    const sum = centres.map(() => [0, 0, 0, 0]);
-    for (const p of px) {
-      let b = 0, bd = Infinity;
-      centres.forEach((c, k) => { const dd = dist(p, c); if (dd < bd) { bd = dd; b = k; } });
-      const s = sum[b]; s[0] += p[0]; s[1] += p[1]; s[2] += p[2]; s[3]++;
-    }
-    sum.forEach((s, k) => { if (s[3]) centres[k] = [s[0] / s[3], s[1] / s[3], s[2] / s[3]]; });
-  }
-  const hex = (c) => '#' + c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
-  return centres.sort((a, b) => lum(a) - lum(b)).map(hex);
+  return mainColours(px, n);
 }
 
 // ---------- three.js ----------
@@ -1401,7 +1444,16 @@ function regenerate() {
   const key = designKey();
   if (key !== warnOff.key) { warnOff.key = key; warnOff.off.clear(); hiddenNotices.clear(); }
   highlightMesh = null; // the scene is rebuilt below
-  layout = buildLayout(S, sampler, { keepLean: warnOff.off.has('lean') || hiddenNotices.has('lean'), keepTwist: warnOff.off.has('twist') || hiddenNotices.has('twist') });
+  // a picture as the panel shape: the palette is always its main colours
+  const sc = shapeColours();
+  if (sc) {
+    const pal = fitBrands([...sc.refs, ...S.palette.slice(sc.refs.length)]);
+    if (JSON.stringify(pal) !== JSON.stringify(S.palette)) { S.palette = pal; syncControls(); updateURL(); }
+  }
+  layout = buildLayout(S, sampler, {
+    keepLean: warnOff.off.has('lean') || hiddenNotices.has('lean'), keepTwist: warnOff.off.has('twist') || hiddenNotices.has('twist'),
+    shapeColour: sc ? (poly) => silColourIndex(sc.sil, S, poly, sc.refs) : null,
+  });
   syncImageBtn();
   syncBoardBtn?.();
   if (tiles) { tiles.sections.forEach((cs) => cs.delete()); tiles.holes.forEach((h) => h && h.delete()); tiles = null; }
@@ -1605,17 +1657,18 @@ document.getElementById('saveProject').onclick = () => {
     alert('Please give the file a name.');
   }
   track('save', { fileName: name });
-  const data = { ...S, image: imageDataURL };
+  const data = { ...S, image: imageDataURL, shapeImage: S.shape === 'image' ? shapeURL : null };
   download(new Blob([JSON.stringify(data)], { type: 'application/json' }), name + '.json');
 };
 document.getElementById('loadProject').onchange = async (e) => {
   const f = e.target.files[0];
   if (!f) return;
   const data = JSON.parse(await f.text());
-  const { image, ...rest } = data;
+  const { image, shapeImage, ...rest } = data;
   S = { ...structuredClone(DEFAULTS), ...withoutObsolete(rest) };
   requestFit();
   if (image) setImage(image); else { imageEl = null; imageDataURL = null; }
+  if (shapeImage) setShapeImage(shapeImage);
   syncControls(); schedule();
   e.target.value = '';
 };
@@ -1840,7 +1893,7 @@ async function copyLink(btn) {
   const label = btn.textContent;
   try {
     await navigator.clipboard.writeText(location.href);
-    btn.textContent = imageEl ? 'Copied (no photo)' : 'Copied!';
+    btn.textContent = imageEl || shapeSil() ? 'Copied (no photo)' : 'Copied!';
   } catch { prompt('Copy this link:', location.href); }
   setTimeout(() => { btn.textContent = label; }, 1500);
 }

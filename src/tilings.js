@@ -26,6 +26,7 @@ export const SIZE_PATTERNS = {
   centre: 'Small in the centre',
   ramp: 'Gradient',
   surface: 'Follow the surface (high = big)',
+  outline: 'Small along the outline',
 };
 
 // Plural name of the pieces, for file names
@@ -42,7 +43,9 @@ const hexArea = (pitch) => (S3 / 2) * pitch * pitch; // area of a hexagon `pitch
 // [{ i, j, x, y, poly }] with poly CCW, absolute, pitch size; (x, y) its centroid.
 // Voronoi cells also have `size` (their own piece size). height(u, v): the
 // surface (0..1, panel-normalised), for Voronoi sizes that follow it.
-export function gridCells(s, hw, hh, height = null) {
+// edge: { dist(x, y): signed mm to the panel outline (> 0 inside), key } for
+// Voronoi sizes that follow the outline.
+export function gridCells(s, hw, hh, height = null, edge = null) {
   const pitch = s.cell + s.gap;
   switch (s.grid) {
     case 'square': return lattice(s, hw, hh, false);
@@ -52,7 +55,7 @@ export function gridCells(s, hw, hh, height = null) {
     case 'trihex': return trihex(hexArea(pitch), hw, hh);
     case 'floret': return floret(hexArea(pitch), hw, hh);
     case 'hat': return hats(hexArea(pitch), hw, hh);
-    case 'voronoi': return voronoi(s, hw, hh, height);
+    case 'voronoi': return voronoi(s, hw, hh, height, edge);
     default: return lattice(s, hw, hh, true);
   }
 }
@@ -343,7 +346,7 @@ const voronoiCache = new Map();
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 
 // size field: pitch (mm) wanted at (x, y)
-function voronoiSizeField(s, hw, hh, height) {
+function voronoiSizeField(s, hw, hh, height, edge) {
   const pitch = s.cell + s.gap;
   const v = clamp01(s.sizeVar ?? 0);
   const half = Math.max(hw, hh);
@@ -358,6 +361,8 @@ function voronoiSizeField(s, hw, hh, height) {
     switch (pattern) {
       case 'centre': return lim((2 * Math.hypot(x - cx, y - cy)) / half - 1);
       case 'ramp': return lim(u * ca + w * sa);
+      // small at the outline, full size from 2.5 pieces inward (and small outside it)
+      case 'outline': return edge ? lim((2 * edge.dist(x, y)) / (2.5 * pitch) - 1) : 0;
       case 'surface': return height ? lim(2 * height(Math.max(-1.2, Math.min(1.2, u)), Math.max(-1.2, Math.min(1.2, w))) - 1) : 0;
       default: return lim(1.4 * noise(u * freq, w * freq));
     }
@@ -422,13 +427,14 @@ function voronoiCells(pts, bx, by, bucket) {
   });
 }
 
-function voronoi(s, hw, hh, height) {
+function voronoi(s, hw, hh, height, edge) {
   const v = clamp01(s.sizeVar ?? 0);
   const key = s.sizePattern === 'surface' && v > 0 ? null
     : JSON.stringify([hw, hh, s.cell, s.gap, v, s.sizePattern, s.sizeFreq, s.sizeAngle, s.sizeInvert,
-      s.voronoiSeed, s.voronoiRegularity, s.sizePattern === 'centre' ? [s.centerX, s.centerY] : 0]);
+      s.voronoiSeed, s.voronoiRegularity, s.sizePattern === 'centre' ? [s.centerX, s.centerY] : 0,
+      s.sizePattern === 'outline' ? edge?.key : 0]);
   if (key && voronoiCache.has(key)) return voronoiCache.get(key);
-  const size = voronoiSizeField(s, hw, hh, height);
+  const size = voronoiSizeField(s, hw, hh, height, edge);
   const pitch = s.cell + s.gap;
   const sMax = pitch * Math.pow(2, SIZE_RANGE * v);
   const sMin = Math.max(MIN_VORONOI_PIECE + s.gap, pitch / Math.pow(2, SIZE_RANGE * v));

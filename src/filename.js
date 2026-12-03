@@ -36,7 +36,7 @@ export function suggestFileName(S) {
   const pieces = GRID_PIECES[S.grid] || 'pieces';
   const panel = S.shape === 'oval' ? (S.width === S.height ? 'circle' : 'ellipse')
     : S.shape === 'rect' ? (S.width === S.height ? 'square' : 'rectangle')
-    : S.shape === 'arch' ? 'arch' : S.shape === 'hexagon' ? 'hexagon' : 'panel';
+    : S.shape === 'arch' ? 'arch' : S.shape === 'image' ? 'silhouette' : S.shape === 'hexagon' ? 'hexagon' : 'panel';
   return [...colours.slice(0, 3), pieces, 'on', panel].join('_');
 }
 

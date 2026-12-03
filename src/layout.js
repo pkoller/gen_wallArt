@@ -2,10 +2,13 @@
 import { createFields } from './fields.js';
 import { baseOutline, baseThickness, pointInPolygon, ccw,
   insetConvex, clipConvex, polygonArea, polygonCentroid, edgeDistance } from './shapes.js';
-import { gridCells } from './tilings.js';
+import { gridCells, MIN_VORONOI_PIECE } from './tilings.js';
+import { getSilhouette, silInside, silDist, silOutline, silCoverage } from './silhouette.js';
 
 export const DEFAULTS = {
-  shape: 'rect',        // rect | oval | hexagon | arch
+  shape: 'rect',        // rect | oval | hexagon | arch | image (the silhouette of an uploaded picture)
+  shapeFill: 0.5,       // image shape: share of a piece that must lie inside the silhouette to be kept
+  edgeRefine: 0,        // 0..2: pieces cut by the outline are replaced by pieces 1/2 (and 1/4) the size
   width: 600,           // mm
   height: 450,          // mm
   grid: 'hex',          // hex | square | triangle | hat | house | cairo | trihex | floret | voronoi (tilings.js)
@@ -110,7 +113,12 @@ export const DEFAULTS = {
 const CLEARANCE = 1.2; // mm between blades of different pieces
 const CENTRED = ['radial', 'converge', 'swirl'];
 
+// the silhouette when the panel takes its shape from a picture (else null)
+const silOf = (s) => (s.shape === 'image' ? getSilhouette() : null);
+
 function insideShape(s, x, y, m) {
+  const sil = silOf(s);
+  if (sil) return m > 0 ? silDist(sil, s, x, y) >= m : silInside(sil, s, x, y);
   const a = s.width / 2 - m, b = s.height / 2 - m;
   if (a <= 0 || b <= 0) return false;
   switch (s.shape) {
@@ -129,6 +137,8 @@ function insideShape(s, x, y, m) {
 export function shapeOutline(s, steps = 96) {
   const a = s.width / 2, b = s.height / 2;
   const pts = [];
+  const sil = silOf(s);
+  if (sil && sil.outline.length >= 3) return silOutline(sil, s);
   switch (s.shape) {
     case 'oval':
       for (let k = 0; k < steps; k++) { const t = (k / steps) * Math.PI * 2; pts.push([a * Math.cos(t), b * Math.sin(t)]); }
@@ -152,7 +162,7 @@ export function shapeOutline(s, steps = 96) {
 // pieces (startInset, mm), then s.edgeCut mm further. Outer pieces are trimmed
 // along it. null when the cut is off (0).
 export function cutOutline(s, startInset = 0) {
-  if (!(s.edgeCut > 0)) return null;
+  if (!(s.edgeCut > 0) || silOf(s)) return null; // the cut needs a convex outline
   const limit = Math.min(s.width, s.height) / 2 - 5;
   return insetConvex(ccw(shapeOutline(s)), Math.min(startInset + s.edgeCut, limit));
 }
@@ -545,6 +555,123 @@ function selfCrossing(poly) {
   return false;
 }
 
+// Signed distance to the panel outline, mm (> 0 inside)
+function shapeDistance(s) {
+  const sil = silOf(s);
+  if (sil) return (x, y) => silDist(sil, s, x, y);
+  const outline = ccw(shapeOutline(s));
+  return (x, y) => edgeDistance(x, y, outline) * (insideShape(s, x, y, 0) ? 1 : -1);
+}
+// share of a cell (absolute polygon) inside the panel shape, 0..1
+function shapeCoverage(s, poly) {
+  const sil = silOf(s);
+  if (sil) return silCoverage(sil, s, poly);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of poly) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  let n = 0, k = 0;
+  for (let a = 0; a < 6; a++) for (let b = 0; b < 6; b++) {
+    const x = x0 + ((a + 0.5) / 6) * (x1 - x0), y = y0 + ((b + 0.5) / 6) * (y1 - y0);
+    if (!pointInPolygon(x, y, poly)) continue;
+    k++; if (insideShape(s, x, y, 0)) n++;
+  }
+  return k ? n / k : 0;
+}
+// do two cells (absolute polygons) overlap? (touching edges do not count)
+function cellsOverlap(a, b) {
+  const sa = insetConvex(ccw(a), 0.4), sb = insetConvex(ccw(b), 0.4);
+  return sa.some(([x, y]) => pointInPolygon(x, y, sb)) || sb.some(([x, y]) => pointInPolygon(x, y, sa))
+    || pointInPolygon(...polygonCentroid(sa), sb) || pointInPolygon(...polygonCentroid(sb), sa);
+}
+
+// The grid's cells on the panel, each shrunk by half the gap to piece size
+// (cell: around the piece centre, CCW; R: circumradius; inR: inscribed radius).
+// A whole cell inside the shape is kept. With a picture as the shape, a cell on
+// the outline is kept when s.shapeFill of it lies inside. With edgeRefine, cells
+// on the outline give way to the same grid at 1/2 (then 1/4) the size, as long
+// as those pieces stay at least MIN_VORONOI_PIECE big (Voronoi grows small
+// pieces along the outline through its size pattern instead).
+function panelCells(s, fields) {
+  const hw = s.width / 2, hh = s.height / 2;
+  const height = (u, v) => fields.height(u, v);
+  const sil = silOf(s);
+  // null: a sliver the gap swallows whole
+  const prep = (c) => {
+    const grid = c.poly.map(([x, y]) => [x - c.x, y - c.y]);
+    const cell = insetConvex(grid, s.gap / 2);
+    if (cell.length < 3) return null;
+    const R = Math.max(...cell.map(([x, y]) => Math.hypot(x, y)));
+    // grid: the cell before the gap (the wall tile covers it, gap included)
+    return { ...c, cell, grid, R, inR: edgeDistance(0, 0, cell) };
+  };
+  const edge = { dist: shapeDistance(s), key: JSON.stringify([s.shape, s.width, s.height, sil ? sil.id : 0]) };
+  const all = gridCells(s, hw, hh, height, edge);
+  const pitch = s.cell + s.gap;
+  let levels = s.grid === 'voronoi' ? 0 : Math.max(0, Math.min(2, Math.round(s.edgeRefine || 0)));
+  while (levels > 0 && pitch / 2 ** levels - s.gap < MIN_VORONOI_PIECE) levels--;
+  if (!sil && !levels) {
+    const out = [];
+    for (const c of all) { const p = prep(c); if (p && insideShape(s, c.x, c.y, p.R)) out.push(p); }
+    return out;
+  }
+  const fill = s.shapeFill ?? 0.5;
+  // whole cell inside; else how much of it is (0 = outside)
+  const judge = (p) => {
+    if (sil ? silDist(sil, s, p.x, p.y) >= p.R : insideShape(s, p.x, p.y, p.R)) return 1;
+    return shapeCoverage(s, p.poly);
+  };
+  const keepLast = (p, cov) => (sil ? cov >= fill : false); // a cell on the outline that cannot get smaller
+  const kept = [];
+  let open = [];
+  for (const c of all) {
+    const p = prep(c);
+    if (!p) continue;
+    const cov = judge(p);
+    if (cov >= 1) kept.push(p);
+    else if (cov > 0.02) { if (levels > 0) open.push(p); else if (keepLast(p, cov)) kept.push(p); }
+  }
+  // a vertex of the coarse grid near the centre: finer grids are moved onto it
+  let anchor = null;
+  for (const c of all) for (const v of c.poly) if (!anchor || Math.hypot(...v) < Math.hypot(...anchor)) anchor = v;
+  for (let L = 1; L <= levels && open.length; L++) {
+    const cellL = pitch / 2 ** L - s.gap;
+    let fine = gridCells({ ...s, cell: cellL }, hw, hh, height);
+    let w = null;
+    for (const c of fine) for (const v of c.poly) if (!w || Math.hypot(v[0] - anchor[0], v[1] - anchor[1]) < Math.hypot(w[0] - anchor[0], w[1] - anchor[1])) w = v;
+    const dx = anchor[0] - w[0], dy = anchor[1] - w[1];
+    fine = fine.map((c) => ({ ...c, x: c.x + dx, y: c.y + dy, poly: c.poly.map(([x, y]) => [x + dx, y + dy]), size: cellL }));
+    // look-ups by place
+    const B = pitch;
+    const grid = (list) => {
+      const m = new Map();
+      for (const p of list) {
+        const k = Math.floor(p.x / B) + ',' + Math.floor(p.y / B);
+        if (!m.has(k)) m.set(k, []); m.get(k).push(p);
+      }
+      return (x, y) => {
+        const out = [], bx = Math.floor(x / B), by = Math.floor(y / B);
+        for (let j = by - 1; j <= by + 1; j++) for (let i = bx - 1; i <= bx + 1; i++) out.push(...(m.get(i + ',' + j) || []));
+        return out;
+      };
+    };
+    const openNear = grid(open), keptNear = grid(kept);
+    const next = [];
+    for (const c of fine) {
+      if (!openNear(c.x, c.y).some((o) => pointInPolygon(c.x, c.y, o.poly))) continue;
+      if (keptNear(c.x, c.y).some((q) => cellsOverlap(c.poly, q.poly))) continue;
+      const p = prep(c);
+      if (!p) continue;
+      const cov = judge(p);
+      if (cov >= 1) kept.push(p);
+      else if (cov > 0.02) { if (L < levels) next.push(p); else if (keepLast(p, cov)) kept.push(p); }
+    }
+    open = next;
+  }
+  // mixed sizes: number them in rows of the smallest piece
+  const rowH = (pitch / 2 ** levels) * 0.75;
+  if (levels) for (const p of kept) { p.i = Math.round(p.x * 16); p.j = Math.round(p.y / rowH); }
+  return kept;
+}
+
 // opts.keepLean / opts.keepTwist: the no-touch safety is switched off for the
 // lean / the twist (the user accepted touching blades for this design); blades
 // that touch keep it and get p.leanKept / p.twistKept.
@@ -556,18 +683,10 @@ export function buildLayout(s, image, opts = {}) {
   const cTop = s.tipCut;
   // the grid's cells inside the panel, each shrunk by half the gap to piece size
   // (cell: around the piece centre, CCW; R: circumradius; inR: inscribed radius)
-  const cells = [];
-  for (const c of gridCells(s, s.width / 2, s.height / 2, (u, v) => fields.height(u, v))) {
-    const cell = insetConvex(c.poly.map(([x, y]) => [x - c.x, y - c.y]), s.gap / 2);
-    const R = Math.max(...cell.map(([x, y]) => Math.hypot(x, y)));
-    if (!insideShape(s, c.x, c.y, R)) continue;
-    if (cell.length < 3) continue; // a sliver the gap swallows whole
-    // grid: the cell before the gap (the wall tile covers it, gap included)
-    cells.push({ ...c, cell, grid: c.poly.map(([x, y]) => [x - c.x, y - c.y]), R, inR: edgeDistance(0, 0, cell) });
-  }
+  const cells = panelCells(s, fields);
   // how far the outline can move in before it touches a piece
   let startInset = 0;
-  if (s.edgeCut > 0) {
+  if (s.edgeCut > 0 && !silOf(s)) {
     const outline = ccw(shapeOutline(s));
     startInset = Infinity;
     for (const c of cells) for (const [cx, cy] of c.cell) startInset = Math.min(startInset, edgeDistance(c.x + cx, c.y + cy, outline));
@@ -585,7 +704,8 @@ export function buildLayout(s, image, opts = {}) {
       const f = fields.height(u, v);
       const theta = fields.direction(u, v, i, j);
       const twist = (s.twistAngle * Math.PI / 180) * fields.twist(u, v, f, i, j);
-      const color = fields.colour(u, v, f, theta, i, j);
+      // a picture as the panel shape gives its colours too
+      const color = opts.shapeColour ? opts.shapeColour(cell.map(([cx, cy]) => [cx + x, cy + y])) : fields.colour(u, v, f, theta, i, j);
       const h = s.minHeight + (s.maxHeight - s.minHeight) * f;
       const rho = (d / 2) * s.bladeSize;
       const p = { i, j, x, y, f, h, theta, twist, color, rho, R, inR, cell, grid, size: d };
