@@ -153,7 +153,7 @@ const SECTIONS = [
     { k: 'colorMode', t: 'select', label: 'Mode', options: opts(COLOR_MODES), show: () => !shapeColoured() },
     { k: 'brands', t: 'brands', label: 'Filament maker', show: isPrint },
     { k: 'colorCount', t: 'range', label: 'Colours', min: 1, max: 6, step: 1 },
-    { k: 'palettes', t: 'palettes', label: 'Presets', show: () => !shapeColoured() },
+    { k: 'palettes', t: 'palettes', label: 'Presets' },
     { k: 'palette', t: 'palette', label: 'Palette' },
     { k: 'filaments', t: 'filaments', label: 'Filament', show: isPrint },
     { k: 'tileColor', t: 'tilecolour', label: 'Wall tiles', show: () => S.mount },
@@ -601,6 +601,8 @@ function setShapeImage(url, fresh = false) {
     const sil = makeSilhouette(img);
     if (!sil) { alert('No shape found in this picture: it seems to be all background.'); return; }
     setSilhouette(sil); shapeURL = url;
+    // a saved design keeps its own palette (picked filaments included)
+    if (!fresh) paletteFrom = { sil, n: Math.max(1, S.colorCount) };
     if (fresh) {
       S.shape = 'image';
       if (S.grid === 'voronoi') { if (S.sizeVar > 0) S.sizePattern = 'outline'; } else if (!S.edgeRefine) S.edgeRefine = 1;
@@ -626,6 +628,10 @@ function keepAspect(changed) {
 }
 // The shape picture's main colours for the current colour count (kept until either changes)
 let shapeCols = null;
+// the picture and colour count the palette was last taken from: it is taken
+// once (new picture or other colour count), after that the colours and
+// filaments are yours to change
+let paletteFrom = { sil: null, n: 0 };
 function shapeColours() {
   const sil = shapeSil();
   if (!sil) return null;
@@ -1446,7 +1452,8 @@ function regenerate() {
   highlightMesh = null; // the scene is rebuilt below
   // a picture as the panel shape: the palette is always its main colours
   const sc = shapeColours();
-  if (sc) {
+  if (sc && (paletteFrom.sil !== sc.sil || paletteFrom.n !== sc.n)) {
+    paletteFrom = { sil: sc.sil, n: sc.n };
     const pal = fitBrands([...sc.refs, ...S.palette.slice(sc.refs.length)]);
     if (JSON.stringify(pal) !== JSON.stringify(S.palette)) { S.palette = pal; syncControls(); updateURL(); }
   }
