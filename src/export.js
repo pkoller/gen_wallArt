@@ -361,8 +361,8 @@ function tilesSVG(s, { plan, polygons }) {
     const fs = Math.max(8, s.cell * 0.5);
     out.push(`<text x="${f3(t.cx + W / 2)}" y="${f3(H / 2 - t.cy + fs * 0.35)}" font-size="${f3(fs)}" text-anchor="middle" fill="#1d3fbf" fill-opacity="0.35" font-family="Arial, sans-serif" font-weight="bold">T${t.n}</text>`);
   });
-  const bt = bowtieOutline(s);
   for (const c of plan.connectors) {
+    const bt = bowtieOutline(s, c.scale);
     const cs = Math.cos(c.ang), sn = Math.sin(c.ang);
     out.push(`<polygon points="${bt.map(([x, y]) => P([c.x + x * cs - y * sn, c.y + x * sn + y * cs])).join(' ')}" fill="#1d3fbf" fill-opacity="0.25" stroke="#1d3fbf" stroke-width="0.5"/>`);
   }
@@ -492,22 +492,27 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
     }
     if (plan.connectors.length) {
       onProgress('Connectors');
-      const key = connectorSolid(W, s);
-      const xs = key.verts.map((v) => v[0]), ys = key.verts.map((v) => v[1]);
-      const kw = Math.max(...xs) - Math.min(...xs) + 4, kh = Math.max(...ys) - Math.min(...ys) + 4;
-      const cols = Math.max(1, Math.floor((s.plateSize - 2 * MARGIN) / kw));
-      const rows = Math.max(1, Math.floor((s.plateSize - 2 * MARGIN) / kh));
-      const total = plan.connectors.length + 2; // two spares
-      connectorCount = total;
-      for (let start = 0; start < total; start += cols * rows) {
-        const objects = [];
-        for (let k = start; k < Math.min(total, start + cols * rows); k++) {
-          const q = k - start;
-          objects.push({ name: `Connector ${k + 1}`, mesh: key, x: MARGIN + kw / 2 + (q % cols) * kw, y: MARGIN + kh / 2 + Math.floor(q / cols) * kh });
+      // one set per key size (seams with little room get smaller keys), two spares each
+      connectorCount = 0;
+      for (const scale of [...new Set(plan.connectors.map((c) => c.scale || 1))].sort((a, b) => b - a)) {
+        const key = connectorSolid(W, s, scale);
+        const xs = key.verts.map((v) => v[0]), ys = key.verts.map((v) => v[1]);
+        const kw = Math.max(...xs) - Math.min(...xs) + 4, kh = Math.max(...ys) - Math.min(...ys) + 4;
+        const cols = Math.max(1, Math.floor((s.plateSize - 2 * MARGIN) / kw));
+        const rows = Math.max(1, Math.floor((s.plateSize - 2 * MARGIN) / kh));
+        const total = plan.connectors.filter((c) => (c.scale || 1) === scale).length + 2;
+        const label = scale === 1 ? 'Connector' : `Small connector (${Math.round(scale * 100)} %)`;
+        connectorCount += total;
+        for (let start = 0; start < total; start += cols * rows) {
+          const objects = [];
+          for (let k = start; k < Math.min(total, start + cols * rows); k++) {
+            const q = k - start;
+            objects.push({ name: `${label} ${k + 1}`, mesh: key, x: MARGIN + kw / 2 + (q % cols) * kw, y: MARGIN + kh / 2 + Math.floor(q / cols) * kh });
+          }
+          const connName = `plate_${pad(++plateNo)}_connectors${scale === 1 ? '' : '_' + Math.round(scale * 100)}`;
+          zip.file(connName + '.3mf', await make3MFBlob(model3MF(label + 's', s.tileColor, objects)));
+          collect(s.tileColor, connName, objects, 'back');
         }
-        const connName = `plate_${pad(++plateNo)}_connectors`;
-        zip.file(connName + '.3mf', await make3MFBlob(model3MF('Connectors', s.tileColor, objects)));
-        collect(s.tileColor, connName, objects, 'back');
       }
     }
   }

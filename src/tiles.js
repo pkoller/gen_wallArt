@@ -3,7 +3,7 @@
 // screw holes, a click pin under every piece, and bow-tie pockets on the back
 // that join it to its neighbours with printed bow-tie keys.
 import { mountDims, mountPoint, mountObstacles, socketTooShallow, textSection, textWidth, scope, fromManifold } from './csg.js';
-import { pointInPolygon, insetConvex, edgeDistance, polygonArea } from './shapes.js';
+import { pointInPolygon, insetConvex, edgeDistance, polygonArea, ccw } from './shapes.js';
 import { pieceBase } from './layout.js';
 
 const MARGIN = 6;     // mm from the plate edge
@@ -12,6 +12,8 @@ const SEAM = 0.15;    // gap on each side of a tile seam
 // KEY_FIT smaller than the pockets on each side. 0.05 mm snaps in firmly
 // (tested on 25 mm pieces; 0.1 mm and more wobble and fall out).
 const POCKET_GROW = 0.15, KEY_FIT = 0.05;
+// Bow-tie sizes: a seam with no room for the full key gets a smaller one
+export const KEY_SCALES = [1, 0.7, 0.5];
 
 // The grid cell a piece sits in (pitch size, so neighbouring cells touch),
 // panel mm, grown by `grow` mm.
@@ -79,8 +81,7 @@ function placeKeyhole(s, tiles, connectors, cut) {
   const obstacles = []; // [x, y, r, piece whose click pin this is (or null)]
   for (const p of pieces) for (const o of mountObstacles(s, p)) obstacles.push([...o, p]);
   for (const t of tiles) for (const sc of t.screws) obstacles.push([sc.x, sc.y, s.screwDiameter + 0.3, null]);
-  const bt = bowtie(s, POCKET_GROW)[2][0];
-  for (const c of connectors) obstacles.push([c.x, c.y, bt + 0.5, null]);
+  for (const c of connectors) obstacles.push([c.x, c.y, bowtie(s, POCKET_GROW, c.scale)[2][0] + 0.5, null]);
   const zone = cut ? insetConvex(cut, 2) : null;
   const cells = tiles.map((t) => t.pieces.map((p) => cellPolygon(s, p)));
   const outline = (x, y) => stadium(x, y, y + LEN, HEAD_R + 2, 8);
@@ -177,9 +178,9 @@ function aroundKeyhole(s, p, kh, tile) {
 }
 
 // Bow-tie outline centred at the origin pointing along +x, grown by `grow` mm.
-function bowtie(s, grow = 0) {
+function bowtie(s, grow = 0, scale = 1) {
   const pitch = s.cell + s.gap;
-  const a = Math.min(14, 0.22 * pitch), b = 0.62 * a, n = 0.32 * a;
+  const a = Math.min(14, 0.22 * pitch) * (scale || 1), b = 0.62 * a, n = 0.32 * a;
   return [[-a - grow, -b - grow], [0, -n - grow], [a + grow, -b - grow], [a + grow, b + grow], [0, n + grow], [-a - grow, b + grow]];
 }
 
@@ -241,24 +242,12 @@ export function planTiles(s, layout) {
   const ny = Math.max(1, Math.ceil((y1 - y0) / spanY - 1e-6));
   const tw = (x1 - x0) / nx || 1, th = (y1 - y0) / ny || 1;
 
-  const groups = new Map();
-  for (const p of pieces) {
+  const rectKey = (p) => {
     const ti = Math.min(nx - 1, Math.floor((p.x - x0) / tw + 1e-9));
     const tj = Math.min(ny - 1, Math.floor((y1 - p.y) / th + 1e-9)); // row 0 at the top
-    const key = tj * nx + ti;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(p);
-    p.tileKey = key;
-  }
-  const keys = [...groups.keys()].sort((a, b) => a - b);
-  const tiles = keys.map((key, idx) => {
-    const ps = groups.get(key);
-    const cx = ps.reduce((a, p) => a + p.x, 0) / ps.length;
-    const cy = ps.reduce((a, p) => a + p.y, 0) / ps.length;
-    return { key, n: idx + 1, pieces: ps, cx, cy, screws: [], pockets: [] };
-  });
-  const tileOf = new Map(tiles.map((t) => [t.key, t]));
-  for (const t of tiles) for (const p of t.pieces) p.tile = t.n;
+    return tj * nx + ti;
+  };
+  for (const p of pieces) p.tileKey = rectKey(p);
 
   // neighbour pairs that share an edge (each once), with that edge
   const pairs = [];
@@ -277,6 +266,75 @@ export function planTiles(s, layout) {
     }
   }
   const cellOf = new Map(pieces.map((p) => [p, cellPolygon(s, p)]));
+
+  // The backing is always one piece: groups of pieces that share no edge with
+  // the rest (islands along an outline, cells that only meet at a corner) are
+  // joined to the nearest piece by a bridge of tile. A small island moves onto
+  // that piece's tile; a big one keeps its tiles and gets a bow-tie key across
+  // the bridge.
+  const bridges = bridgeIslands(s, pieces, pairs, cellOf);
+  const maxTile = s.plateSize - 2 * MARGIN;
+  for (const b of bridges) {
+    if (b.p.tileKey === b.q.tileKey) continue;
+    const island = b.island;
+    const was = island.map((r) => r.tileKey);
+    if (island.length <= 6) {
+      island.forEach((r) => { r.tileKey = b.p.tileKey; });
+      // the tile must still fit on the build plate
+      const mine = pieces.filter((r) => r.tileKey === b.p.tileKey).flatMap((r) => cellOf.get(r));
+      mine.push(...b.poly);
+      const xs2 = mine.map((v) => v[0]), ys2 = mine.map((v) => v[1]);
+      if (Math.max(...xs2) - Math.min(...xs2) <= maxTile && Math.max(...ys2) - Math.min(...ys2) <= maxTile) continue;
+      island.forEach((r, i) => { r.tileKey = was[i]; });
+    }
+    b.key = true; // a bow-tie across the bridge's end
+  }
+  // each tile is one connected piece too: a tile's square of the grid that
+  // catches two separate groups of pieces becomes two tiles
+  const link = new Map(pieces.map((p) => [p, []]));
+  for (const [p, q] of pairs) if (p.tileKey === q.tileKey) { link.get(p).push(q); link.get(q).push(p); }
+  for (const b of bridges) if (b.p.tileKey === b.q.tileKey) { link.get(b.p).push(b.q); link.get(b.q).push(b.p); }
+  const groups = new Map();
+  const seen = new Set();
+  for (const p of [...pieces].sort((a, b) => a.tileKey - b.tileKey || a.n - b.n)) {
+    if (seen.has(p)) continue;
+    let part = 0;
+    while (groups.has(p.tileKey * 1000 + part)) part++;
+    const key = p.tileKey * 1000 + part, list = [];
+    const stack = [p]; seen.add(p);
+    while (stack.length) {
+      const r = stack.pop(); list.push(r);
+      for (const q of link.get(r)) if (!seen.has(q)) { seen.add(q); stack.push(q); }
+    }
+    groups.set(key, list);
+  }
+  for (const [key, list] of groups) for (const p of list) p.tileKey = key;
+  // A part of a tile that no bow-tie can join to the rest (its seams too short,
+  // e.g. one small piece) becomes part of a neighbouring tile, as long as that
+  // still fits on the build plate. Splinters of one or two pieces always do.
+  const drop = new Set(mergeLooseTiles(s, pieces, pairs, bridges, groups, cellOf, maxTile));
+  if (drop.size) {
+    for (const [key, list] of [...groups]) { const keep = list.filter((p) => !drop.has(p)); if (keep.length) groups.set(key, keep); else groups.delete(key); }
+    for (let i = pieces.length - 1; i >= 0; i--) if (drop.has(pieces[i])) pieces.splice(i, 1); // layout.pieces itself
+    for (let i = pairs.length - 1; i >= 0; i--) if (drop.has(pairs[i][0]) || drop.has(pairs[i][1])) pairs.splice(i, 1);
+    for (let i = bridges.length - 1; i >= 0; i--) if (drop.has(bridges[i].p) || drop.has(bridges[i].q)) bridges.splice(i, 1);
+    pieces.forEach((p, k) => { p.n = k + 1; });
+  }
+  const keys = [...groups.keys()].sort((a, b) => a - b);
+  const tiles = keys.map((key, idx) => {
+    const ps = groups.get(key);
+    const cx = ps.reduce((a, p) => a + p.x, 0) / ps.length;
+    const cy = ps.reduce((a, p) => a + p.y, 0) / ps.length;
+    return { key, n: idx + 1, pieces: ps, cx, cy, screws: [], pockets: [], bridges: [] };
+  });
+  const tileOf = new Map(tiles.map((t) => [t.key, t]));
+  for (const t of tiles) for (const p of t.pieces) p.tile = t.n;
+  for (const b of bridges) {
+    const ta = tileOf.get(b.p.tileKey), tb = tileOf.get(b.q.tileKey);
+    ta.bridges.push(b.poly);
+    b.tile = ta.n;
+    if (ta !== tb) b.joint = { x: b.end[0], y: b.end[1], ang: b.ang, a: ta.key, b: tb.key, scale: b.q.size >= 0.8 * s.cell ? 1 : 0.7 };
+  }
 
   // screws sit under a piece (hidden by its blade), one per piece at most. A piece
   // too small for a hidden screw beside its click pin gets one between pieces
@@ -349,22 +407,26 @@ export function planTiles(s, layout) {
       if (!seams.has(k)) seams.set(k, []);
       seams.get(k).push([p, q, edge]);
     }
-    const shape = bowtie(s, 0.5);
     const connZone = cut ? insetConvex(cut, 1) : null;
     for (const [k, list] of seams) {
       const [ka, kb] = k.split('-').map(Number);
-      const ok = list.map(([p, q, edge]) => {
-        const { x, y, ang } = edge;
-        // every corner must sit over one of the two tiles, clear of screws
-        const corners = place(shape, x, y, ang);
-        const inside = corners.every(([cx, cy]) => {
-          const host = [p, q, ...pieces.filter((r) => Math.abs(r.x - cx) < r.R + s.gap && Math.abs(r.y - cy) < r.R + s.gap)]
-            .find((r) => pointInPolygon(cx, cy, cellOf.get(r)));
-          return host && (host.tileKey === ka || host.tileKey === kb) && inZone(connZone, cx, cy);
-        });
-        const clear = [tileOf.get(ka), tileOf.get(kb)].every((t) => t.screws.every((sc) => Math.hypot(sc.x - x, sc.y - y) > shape[2][0] + headR + 1));
-        return inside && clear ? { x, y, ang, a: ka, b: kb } : null;
-      }).filter(Boolean);
+      // every corner must sit over one of the two tiles, clear of screws; the
+      // biggest key that fits somewhere on the seam
+      let fits = [], shape = null;
+      for (const scale of KEY_SCALES) {
+        shape = bowtie(s, 0.5, scale);
+        fits = list.filter(([p, q, edge]) => keyFits(s, shape, p, q, edge, ka, kb, pieces, cellOf, connZone))
+          .map(([, , { x, y, ang }]) => ({ x, y, ang, a: ka, b: kb, scale }));
+        if (fits.length) break;
+      }
+      const free = (c) => (t) => t.screws.every((sc) => Math.hypot(sc.x - c.x, sc.y - c.y) > shape[2][0] + headR + 1);
+      let ok = fits.filter((c) => [tileOf.get(ka), tileOf.get(kb)].every(free(c)));
+      if (!ok.length && fits.length) {
+        // only screws in the way: the seam keeps its key, the screw goes (the tiles must hold together)
+        const c = fits[Math.floor(fits.length / 2)];
+        for (const t of [tileOf.get(ka), tileOf.get(kb)]) t.screws = t.screws.filter((sc) => Math.hypot(sc.x - c.x, sc.y - c.y) > shape[2][0] + headR + 1);
+        ok = [c];
+      }
       if (!ok.length) continue;
       const u = [Math.cos(ok[0].ang), Math.sin(ok[0].ang)];
       ok.sort((m, n) => (m.x * -u[1] + m.y * u[0]) - (n.x * -u[1] + n.y * u[0]));
@@ -380,10 +442,201 @@ export function planTiles(s, layout) {
       }
     }
   }
+  // a bow-tie across every bridge that ends on another tile (even with
+  // connectors switched off: without it that part would hang on its own)
+  for (const b of bridges) if (b.joint) {
+    connectors.push(b.joint);
+    tileOf.get(b.joint.a).pockets.push(b.joint);
+    tileOf.get(b.joint.b).pockets.push(b.joint);
+  }
   connectors.forEach((c, i) => { c.n = i + 1; });
   for (const p of pieces) delete p.tileKey;
   const keyhole = s.keyhole ? placeKeyhole(s, tiles, connectors, cut) : null;
-  return { tiles, connectors, keyY: d.keyY, cut, keyhole };
+  return { tiles, connectors, keyY: d.keyY, cut, keyhole, bridges };
+}
+
+// Does a bow-tie (shape) fit across the shared edge of p and q, every corner
+// over a cell of tile ka or kb (and inside the cut line, if any)?
+function keyFits(s, shape, p, q, edge, ka, kb, pieces, cellOf, zone) {
+  return place(shape, edge.x, edge.y, edge.ang).every(([cx, cy]) => {
+    const host = [p, q, ...pieces.filter((r) => Math.abs(r.x - cx) < r.R + s.gap && Math.abs(r.y - cy) < r.R + s.gap)]
+      .find((r) => pointInPolygon(cx, cy, cellOf.get(r)));
+    return host && (host.tileKey === ka || host.tileKey === kb) && (!zone || pointInPolygon(cx, cy, zone));
+  });
+}
+
+// Merges tile parts (groups: key -> pieces, p.tileKey) until every tile can be
+// keyed to the others: seams with room for a bow-tie and bridges join tiles.
+// Without connectors any shared edge counts (the tiles are screwed on one by one).
+function mergeLooseTiles(s, pieces, pairs, bridges, groups, cellOf, maxTile) {
+  const shapes = KEY_SCALES.map((k) => bowtie(s, 0.5, k));
+  const zone = null;
+  const fitsPlate = (list) => {
+    const pts = list.flatMap((r) => cellOf.get(r));
+    for (const b of bridges) if (list.includes(b.p) && list.includes(b.q)) pts.push(...b.poly);
+    const xs = pts.map((v) => v[0]), ys = pts.map((v) => v[1]);
+    return Math.max(...xs) - Math.min(...xs) <= maxTile && Math.max(...ys) - Math.min(...ys) <= maxTile;
+  };
+  const merge = (from, to) => {
+    const a = groups.get(from), b = groups.get(to);
+    if (!fitsPlate([...a, ...b])) return false;
+    for (const p of a) p.tileKey = to;
+    b.push(...a);
+    groups.delete(from);
+    return true;
+  };
+  // one piece over to the neighbouring tile, if that still fits on the plate
+  // and what stays behind is still one piece
+  const moved = new Set();
+  const move = (r, to) => {
+    const from = r.tileKey, rest = groups.get(from).filter((x) => x !== r);
+    if (!rest.length || !fitsPlate([...groups.get(to), r])) return false;
+    const inRest = new Set(rest), seen = new Set([rest[0]]), stack = [rest[0]];
+    const step = (a, b) => { if (inRest.has(b) && !seen.has(b)) { seen.add(b); stack.push(b); } };
+    while (stack.length) {
+      const x = stack.pop();
+      for (const [a, b] of pairs) { if (a === x) step(a, b); else if (b === x) step(b, a); }
+      for (const bb of bridges) { if (bb.p === x) step(x, bb.q); else if (bb.q === x) step(x, bb.p); }
+    }
+    if (seen.size !== rest.length) return false;
+    groups.set(from, rest);
+    groups.get(to).push(r);
+    r.tileKey = to;
+    moved.add(r);
+    return true;
+  };
+  // neighbouring tiles: [key, key, keyable]
+  const links = () => {
+    const out = [];
+    for (const [p, q, edge] of pairs) {
+      if (p.tileKey === q.tileKey) continue;
+      out.push([p.tileKey, q.tileKey, s.connectors === 0 || shapes.some((sh) => keyFits(s, sh, p, q, edge, p.tileKey, q.tileKey, pieces, cellOf, zone))]);
+    }
+    for (const b of bridges) if (b.p.tileKey !== b.q.tileKey) out.push([b.p.tileKey, b.q.tileKey, true]);
+    return out;
+  };
+  // splinters first
+  for (const [key, list] of [...groups]) {
+    if (list.length > 2 || !groups.has(key)) continue;
+    const count = new Map();
+    for (const [a, b] of links()) {
+      if (a === key && b !== key) count.set(b, (count.get(b) || 0) + 1);
+      if (b === key && a !== key) count.set(a, (count.get(a) || 0) + 1);
+    }
+    for (const [to] of [...count].sort((m, n) => n[1] - m[1])) if (merge(key, to)) break;
+  }
+  for (let round = 0; round < 200; round++) {
+    const L = links();
+    const par = new Map([...groups.keys()].map((k) => [k, k]));
+    const find = (k) => (par.get(k) === k ? k : find(par.get(k)));
+    for (const [a, b, keyable] of L) if (keyable) par.set(find(a), find(b));
+    const size = new Map();
+    for (const [k, list] of groups) size.set(find(k), (size.get(find(k)) || 0) + list.length);
+    if (size.size < 2) return [];
+    // the smallest loose part joins a neighbouring tile of another part
+    const order = [...size].sort((m, n) => m[1] - n[1]).map(([k]) => k);
+    let done = false;
+    for (const root of order) {
+      for (const [a, b] of L) {
+        const [from, to] = find(a) === root && find(b) !== root ? [a, b] : find(b) === root && find(a) !== root ? [b, a] : [null];
+        if (from !== null && merge(from, to)) { done = true; break; }
+      }
+      if (done) break;
+    }
+    // too big to merge: the seam moves instead, one piece at a time, until a key fits
+    if (!done) {
+      for (const root of order) {
+        for (const [p, q] of pairs) {
+          const [r, to] = find(p.tileKey) === root && find(q.tileKey) !== root ? [p, q.tileKey]
+            : find(q.tileKey) === root && find(p.tileKey) !== root ? [q, p.tileKey] : [null];
+          if (r && !moved.has(r) && move(r, to)) { done = true; break; }
+          // or the other way: a piece of the neighbour joins the loose tile
+          const [r2, to2] = r === p ? [q, p.tileKey] : r === q ? [p, q.tileKey] : [null];
+          if (r2 && !moved.has(r2) && move(r2, to2)) { done = true; break; }
+        }
+        if (done) break;
+      }
+    }
+    if (!done) {
+      // nothing fits on the plate: a loose splinter of one or two pieces (a lone
+      // small piece at a tip of the outline) leaves the design; bigger parts stay
+      const main = [...size].sort((m, n) => n[1] - m[1])[0][0];
+      return [...groups].filter(([k]) => find(k) !== main && size.get(find(k)) <= 2).flatMap(([, list]) => list);
+    }
+  }
+  return [];
+}
+
+// Nearest points of two polygons: { d, P (on A), Q (on B) }
+function closestPoints(A, B) {
+  const onSeg = (px, py, [ax, ay], [bx, by]) => {
+    const dx = bx - ax, dy = by - ay;
+    const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1)));
+    return [ax + t * dx, ay + t * dy];
+  };
+  let best = { d: Infinity };
+  for (const [X, Y, flip] of [[A, B, false], [B, A, true]]) {
+    for (const v of X) for (let k = 0; k < Y.length; k++) {
+      const q = onSeg(v[0], v[1], Y[k], Y[(k + 1) % Y.length]);
+      const dd = Math.hypot(q[0] - v[0], q[1] - v[1]);
+      if (dd < best.d) best = flip ? { d: dd, P: q, Q: v } : { d: dd, P: v, Q: q };
+    }
+  }
+  return best;
+}
+
+// Bridges that join every group of pieces to the rest (Prim: the biggest group
+// first, then each time the group nearest to what is joined already).
+// Each: { p (joined side), q (island side), island (q's group), poly, end, ang }.
+function bridgeIslands(s, pieces, pairs, cellOf) {
+  const nb = new Map(pieces.map((p) => [p, []]));
+  for (const [p, q] of pairs) { nb.get(p).push(q); nb.get(q).push(p); }
+  const groupOf = new Map(), groups = [];
+  for (const p of pieces) {
+    if (groupOf.has(p)) continue;
+    const g = [], stack = [p];
+    groupOf.set(p, groups.length);
+    while (stack.length) {
+      const r = stack.pop(); g.push(r);
+      for (const q of nb.get(r)) if (!groupOf.has(q)) { groupOf.set(q, groups.length); stack.push(q); }
+    }
+    groups.push(g);
+  }
+  if (groups.length < 2) return [];
+  const pitch = s.cell + s.gap;
+  const w = Math.max(12, Math.min(22, 0.45 * pitch)); // bridge width, mm
+  const bt = bowtie(s, POCKET_GROW)[2][0];            // half length of a bow-tie pocket
+  const joined = new Set([groups.reduce((a, g, i) => (g.length > groups[a].length ? i : a), 0)]);
+  const out = [];
+  while (joined.size < groups.length) {
+    let best = null;
+    for (let gi = 0; gi < groups.length; gi++) {
+      if (joined.has(gi)) continue;
+      for (const q of groups[gi]) {
+        for (const p of pieces) {
+          if (!joined.has(groupOf.get(p))) continue;
+          if (best && Math.hypot(p.x - q.x, p.y - q.y) - p.R - q.R - s.gap > best.d) continue;
+          const c = closestPoints(cellOf.get(p), cellOf.get(q));
+          if (!best || c.d < best.d) best = { ...c, p, q, gi };
+        }
+      }
+    }
+    joined.add(best.gi);
+    const { p, q, P, Q } = best;
+    let ux = Q[0] - P[0], uy = Q[1] - P[1], L = Math.hypot(ux, uy);
+    if (L < 0.5) { ux = q.x - p.x; uy = q.y - p.y; L = Math.hypot(ux, uy); ux /= L; uy /= L; L = 0; }
+    else { ux /= L; uy /= L; }
+    // from well inside p's cell (room for a bow-tie pocket) to a little inside q's
+    const back = Math.max(3, bt + 4 - L);
+    const A = [P[0] - ux * back, P[1] - uy * back], B = [Q[0] + ux * 3, Q[1] + uy * 3];
+    const h = w / 2, nx = -uy * h, ny = ux * h;
+    out.push({
+      p, q, island: groups[best.gi],
+      poly: ccw([[A[0] + nx, A[1] + ny], [B[0] + nx, B[1] + ny], [B[0] - nx, B[1] - ny], [A[0] - nx, A[1] - ny]]),
+      end: Q, ang: Math.atan2(uy, ux),
+    });
+  }
+  return out;
 }
 
 // Flat tile outlines (CrossSection), one per tile. Caller frees them.
@@ -392,8 +645,21 @@ export function tileSections(W, s, plan) {
     const k = scope();
     try {
       const cells = t.pieces.map((p) => cellPolygon(s, p, 0.02));
-      let cs = k(new W.CrossSection(cells, 'Positive'));
+      let cs = k(new W.CrossSection([...cells, ...(t.bridges || [])], 'Positive'));
+      if (t.bridges?.length) {
+        // a bridge stops at the cells of other tiles (their seam comes from the offset below)
+        const box = t.bridges.flat();
+        const bx0 = Math.min(...box.map((v) => v[0])) - 2 * s.cell, bx1 = Math.max(...box.map((v) => v[0])) + 2 * s.cell;
+        const by0 = Math.min(...box.map((v) => v[1])) - 2 * s.cell, by1 = Math.max(...box.map((v) => v[1])) + 2 * s.cell;
+        const others = plan.tiles.filter((o) => o !== t).flatMap((o) => o.pieces)
+          .filter((p) => p.x > bx0 && p.x < bx1 && p.y > by0 && p.y < by1).map((p) => cellPolygon(s, p, 0.02));
+        if (others.length) cs = k(cs.subtract(k(new W.CrossSection(others, 'Positive'))));
+      }
       if (plan.cut) cs = k(cs.intersect(k(new W.CrossSection([plan.cut], 'Positive'))));
+      // close hairline gaps between cells that count as neighbours (cells of
+      // mixed sizes do not always meet exactly): the tile stays one piece
+      const close = 0.012 * (s.cell + s.gap) + 0.3;
+      cs = k(k(cs.offset(close, 'Miter', 2)).offset(-close, 'Miter', 2));
       return cs.offset(-(SEAM + 0.02), 'Miter', 2);
     } finally { k.free(); }
   });
@@ -534,7 +800,7 @@ export function tileHoles(W, s, plan, tile, section) {
         [sc.x + ux * len + uy * hw, sc.y + uy * len - ux * hw], [sc.x + ux * len - uy * hw, sc.y + uy * len + ux * hw],
       ]], 'Positive')));
     }
-    for (const c of tile.pockets) keepOut.push(k(new W.CrossSection([place(bowtie(s, POCKET_GROW + rim), c.x, c.y, c.ang)], 'Positive')));
+    for (const c of tile.pockets) keepOut.push(k(new W.CrossSection([place(bowtie(s, POCKET_GROW + rim, c.scale), c.x, c.y, c.ang)], 'Positive')));
     // the piece numbers on the front stay on solid material
     for (const { at } of tileLabels(s, plan, tile, section)) {
       const m = 1.2;
@@ -580,7 +846,7 @@ export function tileSolid(W, s, plan, tile, section, holes = undefined, preview 
       // the moat floor, outside and inside: a sharp corner there is where it broke.
       const { PIN_R: r, BARB: b, barbZ: zb, PIN_H: h, PIN_IN: ri, MOAT_R: mr, FILLET: rf0, FILLET_IN: rfi } = d;
       const pocketDepth = Math.min(2, T / 2);
-      const pocketShapes = tile.pockets.map((c) => place(bowtie(s, POCKET_GROW), c.x, c.y, c.ang));
+      const pocketShapes = tile.pockets.map((c) => place(bowtie(s, POCKET_GROW, c.scale), c.x, c.y, c.ang));
       const pins = new Map(); // moat depth -> pin solid
       // quarter circle from (x0, y0) to (x1, y1) around (cx, cy)
       const arc = (cx, cy, rad, a0, a1, n = 8) => Array.from({ length: n + 1 }, (_, i) => {
@@ -644,7 +910,7 @@ export function tileSolid(W, s, plan, tile, section, holes = undefined, preview 
     }
     const pocketDepth = Math.min(2, T / 2);
     for (const c of tile.pockets) {
-      const cs = k(new W.CrossSection([place(bowtie(s, POCKET_GROW), c.x, c.y, c.ang)], 'Positive'));
+      const cs = k(new W.CrossSection([place(bowtie(s, POCKET_GROW, c.scale), c.x, c.y, c.ang)], 'Positive'));
       cuts.push(k(cs.extrude(pocketDepth + 0.05).translate([0, 0, -0.05])));
     }
     // tile number on the back (wall side), readable from behind
@@ -662,16 +928,16 @@ export function tileSolid(W, s, plan, tile, section, holes = undefined, preview 
 }
 
 // One bow-tie key (prints flat), KEY_FIT smaller than its pockets on each side.
-export function connectorSolid(W, s) {
+export function connectorSolid(W, s, scale = 1) {
   const k = scope();
   try {
     const h = Math.min(2, s.tileThickness / 2) - 0.2; // sits flush (slightly below) in the back pockets
-    const cs = k(new W.CrossSection([bowtie(s, POCKET_GROW - KEY_FIT)], 'Positive'));
+    const cs = k(new W.CrossSection([bowtie(s, POCKET_GROW - KEY_FIT, scale)], 'Positive'));
     return fromManifold(k(cs.extrude(h)));
   } finally { k.free(); }
 }
 
-export function bowtieOutline(s) { return bowtie(s, 0); }
+export function bowtieOutline(s, scale = 1) { return bowtie(s, 0, scale); }
 
 // Keyhole on a map (X, Y: panel mm -> drawing): its outline and where the nail goes
 export function keyholeSVG(kh, X, Y) {
