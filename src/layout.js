@@ -1,5 +1,5 @@
 // Grid layout, shape masks, per-piece parameters and the no-touch check.
-import { createFields, leanCentre } from './fields.js';
+import { createFields } from './fields.js';
 import { baseOutline, baseThickness, pointInPolygon, ccw,
   insetConvex, clipConvex, polygonArea, polygonCentroid, edgeDistance } from './shapes.js';
 import { gridCells, MIN_VORONOI_PIECE } from './tilings.js';
@@ -43,7 +43,6 @@ export const DEFAULTS = {
   centerY: 0,
   dirCenterX: 0,         // lean centre (radial, converge, swirl, flow), normalised like the surface centre
   dirCenterY: 0,
-  scoopSwirls: false,    // Ice cream cone preset only: each scoop swirls round its own middle
   // blade
   bladeSize: 1,         // footprint size; 1 = touches the cell edge (or the base edge when snapped)
   tipCut: 0,
@@ -738,8 +737,7 @@ export function buildLayout(s, image, opts = {}) {
       p.Lwant = s.reach * (d / 2) * s.bladeSize;
       // radial / inward / swirl have no direction at their centre: a piece sitting
       // right on the pattern centre stands upright
-      const [lcx, lcy] = leanCentre(s, u, v);
-      if (CENTRED.includes(s.dirPattern) && Math.hypot(x - lcx * half, y - lcy * half) < pitch * 0.3) {
+      if (CENTRED.includes(s.dirPattern) && Math.hypot(x - (s.dirCenterX || 0) * half, y - (s.dirCenterY || 0) * half) < pitch * 0.3) {
         p.Lwant = 0;
         p.centre = true;
       }

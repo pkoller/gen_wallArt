@@ -97,7 +97,7 @@ export function createFields(s, image) {
   function direction(u, v, i, j) {
     const base = s.dirAngle * Math.PI / 180;
     // lean centre: the middle of radial / converge / swirl; slides the flow pattern
-    const [dcx, dcy] = leanCentre(s, u, v);
+    const dcx = s.dirCenterX || 0, dcy = s.dirCenterY || 0;
     const x = u - dcx, y = v - dcy;
     switch (s.dirPattern) {
       case 'fixed': return base;
@@ -234,20 +234,4 @@ export function createImageSampler(img, s, refs = null) {
       return best;
     },
   };
-}
-
-// The Ice cream cone preset only (scoopSwirls): each scoop of its picture
-// swirls round its own middle. Circles in panel units (u, v, radius) of
-// presets/ice-cream.png at 600 x 1067 mm, front scoop first.
-const ICE_CREAM_SCOOPS = [
-  [-0.244, 0.330, 0.318], // pink, left
-  [0.289, 0.363, 0.268],  // green, right
-  [0.006, 0.682, 0.318],  // brown, top
-];
-// The lean centre for a point (u, v): the scoop it lies on, else the panel's own
-export function leanCentre(s, u, v) {
-  if (s.scoopSwirls && s.dirPattern === 'swirl') {
-    for (const [cx, cy, r] of ICE_CREAM_SCOOPS) if (Math.hypot(u - cx, v - cy) <= r) return [cx, cy];
-  }
-  return [s.dirCenterX || 0, s.dirCenterY || 0];
 }
