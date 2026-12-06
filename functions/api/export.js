@@ -1,6 +1,7 @@
 // Cloudflare Pages Function: POST /api/export
 // Counts exports anonymously. The app sends which button was used, the design
-// settings (never the uploaded image) and a small JPEG of the 3D view. Nothing
+// settings (pictures only as refs into the pictures table, see picture.js) and
+// a small JPEG of the 3D view. Nothing
 // about the person is stored: no IP, no user agent, no cookie. Needs a D1
 // database bound as DB (see README, "Usage statistics").
 import { ensureTable, cleanThumb } from '../../server/db.js';
