@@ -3,9 +3,10 @@
 // GET    /api/exports?thumb=<id>                                       -> JPEG preview
 // GET    /api/exports?requests&before=<id>                             -> print requests
 // GET    /api/exports?rthumb=<id>                                      -> JPEG of a print request
+// GET    /api/exports?picture=<ref>                                    -> a design's uploaded picture
 // DELETE /api/exports?id=<id>  or  ?request=<id>                       -> remove one (spam)
 // Behind Cloudflare Access; requireOwner checks the Access token as well.
-import { ensureTable, ensureRequestsTable } from '../../server/db.js';
+import { ensureTable, ensureRequestsTable, ensurePicturesTable, isPictureRef } from '../../server/db.js';
 import { requireOwner } from '../../server/access.js';
 
 const ACTIONS = ['kit', 'save', 'png', 'map'];
@@ -20,6 +21,16 @@ export async function onRequestGet({ request, env }) {
   const q = new URL(request.url).searchParams;
 
   if (q.has('requests')) return listRequests(env, q);
+
+  if (q.has('picture')) {
+    const ref = q.get('picture');
+    if (!isPictureRef(ref)) return new Response('bad picture ref', { status: 400 });
+    await ensurePicturesTable(env.DB);
+    const row = await env.DB.prepare('SELECT type, data FROM pictures WHERE hash = ?').bind(ref).first();
+    if (!row) return new Response('no such picture', { status: 404 });
+    const bytes = Uint8Array.from(atob(row.data), (c) => c.charCodeAt(0));
+    return new Response(bytes, { headers: { 'Content-Type': row.type, 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' } });
+  }
 
   const thumbId = int(q.get('thumb')), rthumbId = int(q.get('rthumb'));
   if (thumbId !== null || rthumbId !== null) {

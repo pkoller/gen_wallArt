@@ -25,7 +25,8 @@
     .tag { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; background: var(--bg); border-radius: 4px; padding: 1px 6px; }
     .sw { display: flex; gap: 3px; }
     .sw i { width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(0,0,0,.15); }
-    .btns { display: flex; gap: 6px; padding: 0 10px 10px; }
+    .btns { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px 10px; }
+    button:disabled { opacity: .5; cursor: wait; }
     button { font: inherit; border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
     button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
     button.del { margin-left: auto; color: #a33; }

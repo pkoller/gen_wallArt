@@ -41,19 +41,64 @@ async function load(reset) {
   more.hidden = !data.more;
 }
 
+// The pictures a design was made from: a ref is the SHA-256 of a stored
+// picture (/api/exports?picture=) or the path of a built-in preset picture.
+const isRef = (r) => /^[0-9a-f]{64}$/.test(r || '');
+const isPresetPic = (r) => /^presets\/[\w.-]+$/.test(r || '');
+const pictureURL = (r) => (isRef(r) ? '/api/exports?picture=' + r : isPresetPic(r) ? '/' + r : null);
+async function pictureData(ref) {
+  if (isPresetPic(ref)) return ref; // the generator loads it from the site
+  const r = await fetch(pictureURL(ref));
+  if (!r.ok) throw new Error(r.status === 404 ? 'The picture is no longer stored.' : 'Picture: error ' + r.status);
+  const blob = await r.blob();
+  return new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(blob); });
+}
+// the design as Save writes it: settings plus image / shapeImage as data URLs,
+// so Load (or Open) brings the pictures back
+async function fullDesign(s) {
+  const { imageRef, shapeImageRef, ...d } = s;
+  if (imageRef) d.image = await pictureData(imageRef);
+  if (shapeImageRef) d.shapeImage = await pictureData(shapeImageRef);
+  return d;
+}
+const pictureNote = (s) => (s.imageRef || s.shapeImageRef ? 'with picture' : (s.hasImage || s.shape === 'image') ? 'picture not stored' : '');
+function save(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+async function busy(btn, job) {
+  btn.disabled = true;
+  try { await job(); } catch (e) { alert(e.message); } finally { btn.disabled = false; }
+}
+
 function designButtons(el, s, name, del) {
-  el.querySelector('[data-open]').onclick = () => {
+  el.querySelector('[data-open]').onclick = (e) => busy(e.currentTarget, async () => {
     // the generator picks this up once on load (see main.js, "Opened from the gallery")
-    localStorage.setItem('wallart-open', JSON.stringify(s));
-    window.open('/', '_blank');
-  };
-  el.querySelector('[data-json]').onclick = () => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(s)], { type: 'application/json' }));
-    a.download = `${name}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-  };
+    const win = window.open('about:blank', '_blank'); // opened now: after the await a pop-up blocker may refuse
+    try {
+      const d = await fullDesign(s);
+      try { localStorage.setItem('wallart-open', JSON.stringify(d)); } catch {
+        throw new Error('The picture is too big to hand over directly. Use JSON to download the design, then Load it in the generator.');
+      }
+      if (win) win.location = '/'; else window.open('/', '_blank');
+    } catch (err) { win?.close(); throw err; }
+  });
+  el.querySelector('[data-json]').onclick = (e) => busy(e.currentTarget, async () => {
+    save(new Blob([JSON.stringify(await fullDesign(s))], { type: 'application/json' }), `${name}.json`);
+  });
+  for (const b of el.querySelectorAll('[data-pic]')) {
+    b.onclick = () => busy(b, async () => {
+      const ref = s[b.dataset.pic];
+      const r = await fetch(pictureURL(ref));
+      if (!r.ok) throw new Error(r.status === 404 ? 'The picture is no longer stored.' : 'Error ' + r.status);
+      const blob = await r.blob();
+      const ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' }[blob.type] || 'png';
+      save(blob, `${name}_${b.dataset.pic === 'shapeImageRef' ? 'shape' : 'image'}.${ext}`);
+    });
+  }
   el.querySelector('[data-del]').onclick = async () => {
     if (!confirm(`Delete ${del.label}? This cannot be undone.`)) return;
     const r = await fetch('/api/exports?' + del.query, { method: 'DELETE' });
@@ -61,10 +106,12 @@ function designButtons(el, s, name, del) {
   };
 }
 
-const buttons = `
+const buttons = (s) => `
     <div class="btns">
       <button class="primary" data-open>Open</button>
-      <button data-json>JSON</button>
+      <button data-json title="The design with its pictures, for Load in the generator">JSON</button>
+      ${s.shapeImageRef ? '<button data-pic="shapeImageRef" title="Download the shape picture">Shape pic</button>' : ''}
+      ${s.imageRef ? '<button data-pic="imageRef" title="Download the photo used for the pattern">Picture</button>' : ''}
       <button class="del" data-del title="Delete this entry">Delete</button>
     </div>`;
 const swatches = (s) => (s.palette || []).slice(0, Math.max(1, Math.min(6, s.colorCount || 1))).map((c) => `<i style="background:${hex(c)}"></i>`).join('');
@@ -77,10 +124,11 @@ function card(it) {
     <div class="thumb">${it.hasThumb ? `<img loading="lazy" alt="" src="/api/exports?thumb=${it.id}">` : (s.hasImage ? 'photo relief, no preview' : 'no preview')}</div>
     <div class="info">
       <div class="row"><b>${esc(s.width)} × ${esc(s.height)} mm · ${esc(s.shape)}</b><span class="tag">${esc(LABEL[it.action] || it.action)}</span></div>
+      ${pictureNote(s) ? `<div class="row"><span class="tag ${s.imageRef || s.shapeImageRef ? '' : 'warn'}" title="${s.imageRef || s.shapeImageRef ? 'Open and JSON bring the picture along' : 'Exported before pictures were kept: Open it, then pick the same picture again'}">${pictureNote(s)}</span></div>` : ''}
       ${s.fileName ? `<div class="row"><span>${esc(s.fileName)}.json</span></div>` : ''}
       <div class="row muted"><span>${it.pieces ?? '?'} pieces${s.cell ? ` · ${esc(s.grid || '')} ${esc(s.cell)} mm` : ''}</span><span>#${it.id}</span></div>
       <div class="row"><span class="sw">${swatches(s)}</span><span class="muted">${esc(when(it.ts))}</span></div>
-    </div>${buttons}`;
+    </div>${buttons(s)}`;
   designButtons(el, s, s.fileName || 'export_' + it.id, { label: `export #${it.id}`, query: 'id=' + it.id });
   return el;
 }
@@ -97,9 +145,9 @@ function requestCard(it) {
       <div class="contact"><a href="mailto:${esc(it.email)}?subject=${subject}">${esc(it.email)}</a>${it.place ? ` · ${esc(it.place)}` : ''}</div>
       ${it.message ? `<div class="msg">${esc(it.message)}</div>` : ''}
       <div class="row"><span>${esc(s.width)} × ${esc(s.height)} mm · ${esc(s.shape)}</span><span class="muted">#${it.id}</span></div>
-      <div class="row muted"><span>${it.pieces ?? '?'} pieces${it.grams ? ` · ${it.grams} g` : ''}${s.hasImage ? ' · photo relief' : ''}</span>${s.priceEstimate ? `<span>${esc(s.priceEstimate)}</span>` : ''}</div>
+      <div class="row muted"><span>${it.pieces ?? '?'} pieces${it.grams ? ` · ${it.grams} g` : ''}${pictureNote(s) ? ' · ' + pictureNote(s) : ''}</span>${s.priceEstimate ? `<span>${esc(s.priceEstimate)}</span>` : ''}</div>
       <div class="row"><span class="sw">${swatches(s)}</span><span class="muted">${esc(when(it.ts))}</span></div>
-    </div>${buttons}`;
+    </div>${buttons(s)}`;
   designButtons(el, s, `request_${it.id}`, { label: `print request #${it.id} from ${it.name}`, query: 'request=' + it.id });
   return el;
 }

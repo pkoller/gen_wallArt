@@ -67,7 +67,10 @@ Everything runs client-side. There is no server, account or build step.
   the address (`#v=1&width=650&palette=203a35-527166-…`). *Share* copies a link to
   the exact design; the ← / → buttons next to Randomize (and the browser's) step through earlier
   designs (one step per finished change, not per slider pixel). A link wins over
-  the design autosaved in the browser. An uploaded photo is never in the link.
+  the design autosaved in the browser. A picture is in the link as a short
+  reference (`shapePic`, `pic`): a built-in preset's picture always (e.g. the
+  Ice cream cone), your own picture once *Share* has stored it on the server
+  (the link then loads it from `/api/picture`; anyone with the link can see it).
 
 ## Run locally
 
@@ -121,10 +124,22 @@ Web Analytics and enable it. Cookieless, no code needed.
 **Exports:** every Download print kit, Save and Screenshot click sends
 the design settings to `functions/api/export.js` (a Pages Function), which
 stores them in a D1 database. Stored per export: time, button, piece count,
-the settings JSON (with `hasImage` instead of the image, and the file name for
-Save) and a small JPEG of the art (about 6–30 KB; none when a photo relief is
-used). No IP, user agent or cookie. Nothing is sent from `localhost`. Until a
-database is bound, the endpoint answers 503 and the app carries on as normal.
+the settings JSON (with the file name for Save) and a small JPEG of the art
+(about 6–30 KB). No IP, user agent or cookie. Nothing is sent from `localhost`.
+Until a database is bound, the endpoint answers 503 and the app carries on as normal.
+
+**Pictures:** when a design uses a picture (Image silhouette shape, or a photo
+for the height / colour pattern), the app first sends that picture to
+`functions/api/picture.js`, which keeps it in the `pictures` table, once per
+picture (keyed by its SHA-256). The export's settings then carry the key
+(`shapeImageRef`, `imageRef`; a built-in preset picture is stored as its path,
+e.g. `presets/burger.png`). The original file is kept as it is; only a picture
+over about 1.3 MB is redrawn at up to 2048 px first, which still gives the same
+design (the app reads pictures at 420–512 px). At most 300 new pictures are
+stored per 24 hours. The list of pictures is never public: the gallery reads
+them (owner only), and a shared link loads just the one picture it names
+(`GET /api/picture?ref=`). Print requests carry the same keys. Because visitors' pictures are now stored, the
+privacy notice should say so.
 
 One-time setup:
 
@@ -153,7 +168,15 @@ SELECT ts, action, pieces, settings FROM exports ORDER BY id DESC LIMIT 20;
 
 `/gallery/` shows every export as a card: preview, size, shape, colours,
 piece count, file name. **Open** loads the design into the generator in a new
-tab, **JSON** downloads it, **Delete** removes the entry. It reads from
+tab, with its picture, **JSON** downloads it with its picture embedded (the
+same file Save writes, so Load opens it), **Shape pic** / **Picture** download
+the picture itself, **Delete** removes the entry (the picture stays, other
+designs may use it).
+
+Exports made before pictures were stored show *picture not stored*. Open one,
+then pick the same picture again under *Shape image* (or *Image*): the
+generator takes it as that design's own picture, keeping the saved size,
+colours and placement, so the design comes back exactly as it was. It reads from
 `functions/api/exports.js`, which only answers requests that carry a valid
 Cloudflare Access login token (checked in `server/access.js`). Without the
 setup below it answers 503, so the data is never public.
@@ -247,7 +270,8 @@ privacy notice (Datenschutzerklärung) and, if it is commercial, an imprint.
 | `serve.mjs` | Tiny local static server |
 | `manifest.webmanifest`, `sw.js`, `icons/` | Installable app: manifest, offline cache, app icons |
 | `functions/api/export.js` | Cloudflare Pages Function: anonymous export counter (D1) |
-| `functions/api/exports.js`, `server/` | Owner-only gallery data, Access token check, table setup |
+| `functions/api/exports.js`, `server/` | Owner-only gallery data and pictures, Access token check, table setup |
+| `functions/api/picture.js` | Keeps the picture a design was made from (D1 `pictures`), so it can be recreated |
 | `functions/api/request.js` | Print request form: Turnstile check, daily caps, email (Resend or Web3Forms) |
 | `src/pricing.js` | Estimated price and production time shown next to the button: all rates in one place; `printing` picks your own printer, a print farm, or `auto` (the farm for big panels) |
 | `src/randomize.js` | Randomize: per block (the small dice) or all blocks from the default preset |

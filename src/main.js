@@ -233,6 +233,8 @@ function withoutObsolete(o) {
   for (const k of OBSOLETE) delete out[k];
   // Show blades and Wall tiles are preview views: every design comes in with both on
   delete out.mount; delete out.showPieces; delete out.fullDetail;
+  // what the export counter / print request adds to a design (gallery JSON)
+  for (const k of ['hasImage', 'hasShapeImage', 'imageRef', 'shapeImageRef', 'fileName', 'priceEstimate']) delete out[k];
   // made before the lean had its own centre: radial, converge and swirl used the surface centre
   if (!('dirCenterX' in out) && ['radial', 'converge', 'swirl'].includes(out.dirPattern)) {
     out.dirCenterX = out.centerX || 0;
@@ -510,7 +512,7 @@ function buildControls() {
           const f = input.files[0];
           if (!f) return;
           const fr = new FileReader();
-          fr.onload = () => setShapeImage(fr.result, true);
+          fr.onload = () => setShapeImage(fr.result, !missingPictures.delete('shapeImage'));
           fr.readAsDataURL(f);
         };
       }
@@ -572,16 +574,22 @@ function refreshVisibility() {
   }
 }
 
+// a design opened from the gallery without its picture(s): the next picture
+// picked for each is taken as the design's own (size, palette and placement kept)
+let openPictures = null;
+let missingPictures = new Set();
 function loadImageFile(file) {
   const fr = new FileReader();
-  fr.onload = () => setImage(fr.result, true);
+  fr.onload = () => setImage(fr.result, !missingPictures.delete('image'));
   fr.readAsDataURL(file);
 }
 // takeColours: a newly loaded picture also sets the palette (its main colours,
 // dark -> light; moved onto the picked filament makers). Not when a saved
 // design brings its picture along: its palette is already chosen.
 function setImage(url, takeColours = false) {
+  return new Promise((done) => {
   const img = new Image();
+  img.onerror = () => done();
   img.onload = () => {
     imageEl = img; imageDataURL = url;
     if (takeColours) {
@@ -593,18 +601,22 @@ function setImage(url, takeColours = false) {
     }
     syncControls(); // also shows the picture's zoom / position / rotation sliders
     schedule();
+    done();
   };
   img.src = url;
+  });
 }
 
 // The panel takes its shape from a picture: its silhouette (see silhouette.js).
 // fresh: picked just now (not from a saved design): the panel switches to it,
 // gets its proportions, and the pieces along the outline get smaller.
 function setShapeImage(url, fresh = false) {
+  return new Promise((done) => {
   const img = new Image();
+  img.onerror = () => done();
   img.onload = () => {
     const sil = makeSilhouette(img);
-    if (!sil) { alert('No shape found in this picture: it seems to be all background.'); return; }
+    if (!sil) { alert('No shape found in this picture: it seems to be all background.'); return done(); }
     setSilhouette(sil); shapeURL = url;
     // a saved design keeps its own palette (picked filaments included)
     if (!fresh) paletteFrom = { sil, n: Math.max(1, S.colorCount) };
@@ -615,8 +627,10 @@ function setShapeImage(url, fresh = false) {
       requestFit();
     }
     syncControls(); schedule();
+    done();
   };
   img.src = url;
+  });
 }
 const ctrlOf = (k) => SECTIONS.flatMap(([, cs]) => cs).find((c) => c.k === k);
 // A picture as the panel shape keeps its proportions: width and height move together
@@ -1529,14 +1543,77 @@ function download(blob, name) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
-// Anonymous export counter (functions/api/export.js): which button and the
-// design settings, never the uploaded image, nothing about the person.
+// The pictures a design is made from (shape picture, photo for the height /
+// colour pattern) go to /api/picture, which keeps each picture once and gives
+// back its ref; the design's settings carry the refs (imageRef, shapeImageRef),
+// so the gallery can give the design back with its pictures. Each picture is
+// sent once per visit. The original file is kept as it is; only a picture too
+// big for the database (or of an odd type) is redrawn, at up to 2048 px, which
+// is still far more than the 420-512 px the app reads it at.
+const PIC_OK = /^data:image\/(png|jpeg|webp|gif);base64,/;
+const PIC_MAX_CHARS = 1_800_000, PIC_MAX_SIDE = 2048;
+const sentPictures = new Map(); // data URL -> Promise<ref | null>
+const knownRefs = new Map();    // data URL -> ref, once stored (the share link carries it)
+const PRESET_PIC = /^presets\/[\w.-]+$/; // a built-in preset's picture: a file of the site
+function storablePicture(url, png) {
+  if (PIC_OK.test(url) && url.length <= PIC_MAX_CHARS) return Promise.resolve(url);
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onerror = reject;
+    img.onload = () => {
+      let k = Math.min(1, PIC_MAX_SIDE / Math.max(img.width, img.height));
+      for (let tries = 0; tries < 8; tries++, k *= 0.75) {
+        const cv = document.createElement('canvas');
+        cv.width = Math.max(1, Math.round(img.width * k)); cv.height = Math.max(1, Math.round(img.height * k));
+        const ctx = cv.getContext('2d');
+        if (!png) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height); }
+        ctx.drawImage(img, 0, 0, cv.width, cv.height);
+        // a shape picture keeps its transparency (the silhouette can come from it)
+        const out = png ? cv.toDataURL('image/png') : cv.toDataURL('image/jpeg', 0.92);
+        if (out.length <= PIC_MAX_CHARS) return resolve(out);
+      }
+      reject(new Error('picture too big'));
+    };
+    img.src = url;
+  });
+}
+function uploadPicture(url, png) {
+  if (!sentPictures.has(url)) {
+    sentPictures.set(url, (async () => {
+      const body = await storablePicture(url, png);
+      const r = await fetch('/api/picture', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body });
+      if (!r.ok) throw new Error('picture not stored: ' + r.status);
+      const ref = (await r.json()).ref || null;
+      if (ref) knownRefs.set(url, ref);
+      return ref;
+    })().catch((e) => { console.warn(e); sentPictures.delete(url); return null; }));
+  }
+  return sentPictures.get(url);
+}
+// refs of the pictures this design uses ({} when none); a built-in preset's
+// picture is a file of the site: its path is the ref
+async function pictureRefs() {
+  const out = {};
+  if (imageDataURL && usesImage()) { const r = await uploadPicture(imageDataURL, false); if (r) out.imageRef = r; }
+  if (S.shape === 'image' && shapeURL) {
+    const r = PRESET_PIC.test(shapeURL) ? shapeURL : await uploadPicture(shapeURL, true);
+    if (r) out.shapeImageRef = r;
+  }
+  return out;
+}
+const designFlags = () => ({ hasImage: !!imageDataURL && usesImage(), hasShapeImage: S.shape === 'image' && !!shapeURL });
+// Export counter (functions/api/export.js): which button, the design settings
+// and the refs of its pictures (above), nothing about the person.
 // Not sent while developing locally.
 function track(action, extra) {
   if (/^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|)$/.test(location.hostname)) return;
   try {
-    const body = JSON.stringify({ action, pieces: layout?.pieces?.length, settings: { ...S, ...extra, hasImage: !!imageDataURL }, thumb: imageDataURL ? null : thumbnail() }); // a relief can show the photo: no picture then
-    navigator.sendBeacon('/api/export', new Blob([body], { type: 'application/json' }));
+    // taken now: the design may change while the pictures upload
+    const settings = { ...S, ...extra, ...designFlags() }, pieces = layout?.pieces?.length, thumb = thumbnail();
+    pictureRefs().then((refs) => {
+      const body = JSON.stringify({ action, pieces, settings: { ...settings, ...refs }, thumb });
+      navigator.sendBeacon('/api/export', new Blob([body], { type: 'application/json' }));
+    }).catch(() => {});
   } catch { /* counting must never break an export */ }
 }
 // Small JPEG for the gallery (about 10-30 KB), or null: the art alone, straight
@@ -1561,10 +1638,16 @@ function thumbnail() {
     const c = document.createElement('canvas');
     c.width = W; c.height = H;
     c.getContext('2d').drawImage(src, 0, 0, W, H);
-    for (const q of [0.72, 0.5]) {
+    for (const q of [0.72, 0.5, 0.35]) {
       const url = c.toDataURL('image/jpeg', q);
       if (url.length <= 45000) return url;
     }
+    // a very busy design: a smaller picture rather than none
+    const small = document.createElement('canvas');
+    small.width = 240; small.height = 180;
+    small.getContext('2d').drawImage(c, 0, 0, 240, 180);
+    const url = small.toDataURL('image/jpeg', 0.5);
+    if (url.length <= 45000) return url;
   } catch { /* no thumbnail then */ } finally {
     people.forEach((m) => { m.visible = true; });
     renderer.setPixelRatio(ratio);
@@ -1769,7 +1852,7 @@ reqBtn.onclick = async () => {
     ${lastStats.pieces} pieces · about ${fmtGrams(lastStats.grams)}<br>
     ${colours}${S.board ? ` · ${WOODS[S.wood]?.name || S.wood} board` : ''}
     ${lastPrice ? `<br>Estimated <b>${formatPrice(lastPrice.low)} – ${formatPrice(lastPrice.high)}</b> incl. shipping<br>${lastPrice.printing === 'farm' ? 'Ready' : `About ${Math.round(lastPrice.hours)} printer hours: ready`} in about ${lastPrice.weeks} weeks` : ''}
-    ${imageDataURL ? '<br><span class="warn">Your photo is not sent; we will ask you for it.</span>' : ''}`;
+    ${designFlags().hasImage || designFlags().hasShapeImage ? '<br>Your picture is sent with the design.' : ''}`;
   setReqMsg('');
   reqSend.disabled = false;
   reqDlg.showModal();
@@ -1797,13 +1880,14 @@ reqForm.onsubmit = async (e) => {
   reqSend.disabled = true;
   setReqMsg('Sending…');
   try {
+    const refs = await pictureRefs();
     const r = await fetch('/api/request', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         name: f.name.value, email: f.email.value, place: f.place.value, message: f.message.value,
         website: f.website.value, consent: true, turnstile: reqToken,
         pieces: lastStats.pieces, grams: lastStats.grams,
-        settings: { ...S, hasImage: !!imageDataURL, priceEstimate: lastPrice ? `${formatPrice(lastPrice.low)} – ${formatPrice(lastPrice.high)}` : undefined },
+        settings: { ...S, ...designFlags(), ...refs, priceEstimate: lastPrice ? `${formatPrice(lastPrice.low)} – ${formatPrice(lastPrice.high)}` : undefined },
         thumb: reqThumbURL,
       }),
     });
@@ -1824,9 +1908,11 @@ reqForm.onsubmit = async (e) => {
 
 // ---------- the design in the URL (share a link; Back / Forward = undo / redo) ----------
 // #v=1&width=650&palette=203a35-527166-…&brands=bambu-esun: only what differs
-// from DEFAULTS. The uploaded photo never goes in (too big).
-// Show blades and Wall tiles are preview views, so they never go in either.
-const URL_SKIP = ['image', 'mount', 'showPieces', 'fullDetail'];
+// from DEFAULTS. A picture goes in as a ref (shapePic, pic): a built-in preset's
+// picture by its path (always), an uploaded one by its stored ref once Share (or
+// an export) has stored it; the link then loads it from /api/picture.
+// Show blades and Wall tiles are preview views, so they never go in.
+const URL_SKIP = ['image', 'mount', 'showPieces', 'fullDetail', 'shapePic', 'pic'];
 const isHex = (s) => /^#[0-9a-f]{6}$/i.test(s);
 function designHash(s) {
   const p = new URLSearchParams({ v: '1' });
@@ -1837,6 +1923,11 @@ function designHash(s) {
     else if (typeof v === 'boolean') p.set(k, v ? '1' : '0');
     else if (typeof v === 'number' || typeof v === 'string') p.set(k, isHex(v) ? v.slice(1) : String(v));
   }
+  if (s.shape === 'image' && shapeURL) {
+    const ref = PRESET_PIC.test(shapeURL) ? shapeURL : knownRefs.get(shapeURL);
+    if (ref) p.set('shapePic', ref);
+  }
+  if (imageDataURL && (s.heightPattern === 'image' || s.colorMode === 'image') && knownRefs.has(imageDataURL)) p.set('pic', knownRefs.get(imageDataURL));
   return '#' + p.toString();
 }
 // null when the hash holds no design
@@ -1858,6 +1949,31 @@ function designFromHash(hash) {
   }
   // URLs postdate the separate lean centre: a missing one is the default, not the surface centre
   return { ...structuredClone(DEFAULTS), ...withoutObsolete({ dirCenterX: DEFAULTS.dirCenterX, dirCenterY: DEFAULTS.dirCenterY, ...out }) };
+}
+// The pictures a link names (see designHash): loaded, then taken as the
+// design's own (its size and colours stay as in the link)
+async function picturesFromHash(hash) {
+  const p = new URLSearchParams(hash.replace(/^#/, ''));
+  const urlOf = async (ref) => {
+    if (PRESET_PIC.test(ref)) return ref;
+    if (!/^[0-9a-f]{64}$/.test(ref)) return null;
+    for (const [url, r] of knownRefs) if (r === ref) return url;
+    const res = await fetch('/api/picture?ref=' + ref);
+    if (!res.ok) throw new Error('picture ' + res.status);
+    const blob = await res.blob();
+    const url = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = no; fr.readAsDataURL(blob); });
+    knownRefs.set(url, ref);
+    return url;
+  };
+  let lost = false;
+  const shapeRef = p.get('shapePic'), picRef = p.get('pic');
+  if (shapeRef && S.shape === 'image') {
+    try { const u = await urlOf(shapeRef); if (u && u !== shapeURL) await setShapeImage(u); } catch (e) { console.warn(e); lost = true; }
+  }
+  if (picRef) {
+    try { const u = await urlOf(picRef); if (u && u !== imageDataURL) await setImage(u); } catch (e) { console.warn(e); lost = true; }
+  }
+  if (lost) alert('The picture of this design could not be loaded (no connection, or it is no longer stored).');
 }
 // While a slider is dragged or a number typed, the same history entry is
 // rewritten; the next finished action (change event, click) starts a new one.
@@ -1898,15 +2014,21 @@ window.addEventListener('popstate', () => {
   S = d;
   syncControls(); syncBoardBtn(); schedule();
   clearTimeout(urlTimer); urlTimer = 0; // this entry already holds the design
+  picturesFromHash(location.hash);
 });
 // "Share" over the view: copies the link to this design
+// (with the design's pictures: stored first, so the link can name them)
 async function copyLink(btn) {
-  writeURL();
   const label = btn.textContent;
+  const flags = designFlags();
+  let refs = {};
+  if (flags.hasImage || flags.hasShapeImage) { btn.textContent = 'Preparing link…'; refs = await pictureRefs(); }
+  const missing = (flags.hasImage && !refs.imageRef) || (flags.hasShapeImage && !refs.shapeImageRef);
+  writeURL();
   try {
     await navigator.clipboard.writeText(location.href);
-    btn.textContent = imageEl || shapeSil() ? 'Copied (no photo)' : 'Copied!';
-  } catch { prompt('Copy this link:', location.href); }
+    btn.textContent = missing ? 'Copied (without picture)' : 'Copied!';
+  } catch { btn.textContent = label; prompt('Copy this link:', location.href); }
   setTimeout(() => { btn.textContent = label; }, 1500);
 }
 const shareBtn = document.getElementById('shareLink');
@@ -1927,7 +2049,14 @@ if (fromURL) S = fromURL;
 try {
   const open = JSON.parse(localStorage.getItem('wallart-open') || 'null');
   localStorage.removeItem('wallart-open');
-  if (open && typeof open === 'object') { delete open.hasImage; delete open.fileName; delete open.priceEstimate; S = { ...structuredClone(DEFAULTS), ...withoutObsolete(open) }; }
+  if (open && typeof open === 'object') {
+    const { image, shapeImage, ...rest } = open;
+    openPictures = { image, shapeImage, missing: [] };
+    // exported before pictures were kept: the next picture picked is taken as this design's own
+    if (rest.hasImage && !image && (rest.heightPattern === 'image' || rest.colorMode === 'image')) openPictures.missing.push('image');
+    if (rest.shape === 'image' && !shapeImage) openPictures.missing.push('shapeImage');
+    S = { ...structuredClone(DEFAULTS), ...withoutObsolete(rest) };
+  }
 } catch {}
 // Phones: start without the scale figure so the art fills the small view
 // (the Human button brings it back)
@@ -1937,6 +2066,17 @@ buildControls();
 try { Wasm = await loadManifold(); } catch (e) { console.warn('manifold-3d failed to load', e); }
 regenerate();
 frameCamera(true);
+if (openPictures) {
+  if (openPictures.image) setImage(openPictures.image);
+  if (openPictures.shapeImage) setShapeImage(openPictures.shapeImage);
+  missingPictures = new Set(openPictures.missing);
+  if (missingPictures.size) {
+    setTimeout(() => alert('This design was saved without its picture.\n\nPick the same picture again (' +
+      [...missingPictures].map((k) => (k === 'image' ? '"Image"' : '"Shape image"')).join(' and ') +
+      ') and the design is rebuilt as it was: its size and colours stay as saved.'), 300);
+  }
+}
+if (fromURL) await picturesFromHash(location.hash);
 history.replaceState({ i: histPos }, '', designHash(S));
 syncHistBtns();
 

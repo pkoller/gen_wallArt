@@ -44,3 +44,33 @@ export function cleanThumb(t, max = 60000) {
   const b = typeof t === 'string' && t.startsWith(P) ? t.slice(P.length) : '';
   return b && b.length <= max && /^[A-Za-z0-9+/]+=*$/.test(b) ? b : null;
 }
+
+// Pictures a design was made from (a shape picture or a photo for the height /
+// colour pattern). Stored once per picture, under the SHA-256 of its data URL;
+// a design's settings carry that hash (imageRef, shapeImageRef), so the owner
+// can download it from the gallery or open the design with its picture again.
+let picturesReady = false;
+export async function ensurePicturesTable(db) {
+  if (picturesReady) return;
+  await db.prepare(`CREATE TABLE IF NOT EXISTS pictures (
+    hash TEXT PRIMARY KEY,
+    ts TEXT NOT NULL DEFAULT (datetime('now')),
+    type TEXT NOT NULL,
+    data TEXT NOT NULL
+  )`).run();
+  picturesReady = true;
+}
+
+// "data:image/png;base64,..." -> { type, data } (plain base64), or null.
+// Only raster types a browser shows as a picture (no SVG: it can carry script).
+const PICTURE = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+=*)$/;
+export function parsePicture(s, max) {
+  if (typeof s !== 'string' || s.length > max) return null;
+  const m = PICTURE.exec(s);
+  return m ? { type: m[1], data: m[2] } : null;
+}
+export const isPictureRef = (h) => typeof h === 'string' && /^[0-9a-f]{64}$/.test(h);
+export async function pictureRef(dataURL) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(dataURL));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
