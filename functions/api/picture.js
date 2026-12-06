@@ -1,10 +1,10 @@
 // Cloudflare Pages Function: POST /api/picture
 // Keeps the picture a design was made from, so the owner can recreate the
-// design later (gallery: Open / JSON / Picture). The body is the picture as a
-// data URL; the answer is { ref }, the SHA-256 the design's settings carry.
-// The same picture is stored only once. Reading pictures back is owner only
-// (GET /api/exports?picture=<ref>, behind Cloudflare Access).
-import { ensurePicturesTable, parsePicture, pictureRef } from '../../server/db.js';
+// design later (gallery: Open / JSON / Picture) and a shared link can bring it
+// along. The body is the picture as a data URL; the answer is { ref }, the
+// SHA-256 the design's settings (and a shared link) carry. The same picture is
+// stored only once.
+import { ensurePicturesTable, parsePicture, pictureRef, isPictureRef } from '../../server/db.js';
 
 // D1 rows hold at most 2 MB; the app shrinks bigger pictures before sending
 export const MAX_CHARS = 1_800_000;
@@ -27,4 +27,18 @@ export async function onRequestPost({ request, env }) {
   if ((day?.n || 0) >= MAX_PER_DAY) return json({ error: 'daily limit' }, 429);
   await env.DB.prepare('INSERT OR IGNORE INTO pictures (hash, type, data) VALUES (?, ?, ?)').bind(ref, pic.type, pic.data).run();
   return json({ ref });
+}
+
+// GET /api/picture?ref=<ref> -> the picture, for a shared link that names it.
+// A ref is the SHA-256 of the picture: only someone given the link (or the
+// owner) knows it, the list of pictures is never public.
+export async function onRequestGet({ request, env }) {
+  if (!env.DB) return new Response('no database bound', { status: 503 });
+  const ref = new URL(request.url).searchParams.get('ref');
+  if (!isPictureRef(ref)) return new Response('bad ref', { status: 400 });
+  await ensurePicturesTable(env.DB);
+  const row = await env.DB.prepare('SELECT type, data FROM pictures WHERE hash = ?').bind(ref).first();
+  if (!row) return new Response('no such picture', { status: 404 });
+  const bytes = Uint8Array.from(atob(row.data), (c) => c.charCodeAt(0));
+  return new Response(bytes, { headers: { 'Content-Type': row.type, 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'" } });
 }

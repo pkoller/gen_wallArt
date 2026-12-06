@@ -67,7 +67,10 @@ Everything runs client-side. There is no server, account or build step.
   the address (`#v=1&width=650&palette=203a35-527166-…`). *Share* copies a link to
   the exact design; the ← / → buttons next to Randomize (and the browser's) step through earlier
   designs (one step per finished change, not per slider pixel). A link wins over
-  the design autosaved in the browser. An uploaded photo is never in the link.
+  the design autosaved in the browser. A picture is in the link as a short
+  reference (`shapePic`, `pic`): a built-in preset's picture always (e.g. the
+  Ice cream cone), your own picture once *Share* has stored it on the server
+  (the link then loads it from `/api/picture`; anyone with the link can see it).
 
 ## Run locally
 
@@ -133,8 +136,9 @@ picture (keyed by its SHA-256). The export's settings then carry the key
 e.g. `presets/burger.png`). The original file is kept as it is; only a picture
 over about 1.3 MB is redrawn at up to 2048 px first, which still gives the same
 design (the app reads pictures at 420–512 px). At most 300 new pictures are
-stored per 24 hours. Reading them back is owner only (gallery, below). Print
-requests carry the same keys. Because visitors' pictures are now stored, the
+stored per 24 hours. The list of pictures is never public: the gallery reads
+them (owner only), and a shared link loads just the one picture it names
+(`GET /api/picture?ref=`). Print requests carry the same keys. Because visitors' pictures are now stored, the
 privacy notice should say so.
 
 One-time setup:

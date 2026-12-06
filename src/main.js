@@ -587,7 +587,9 @@ function loadImageFile(file) {
 // dark -> light; moved onto the picked filament makers). Not when a saved
 // design brings its picture along: its palette is already chosen.
 function setImage(url, takeColours = false) {
+  return new Promise((done) => {
   const img = new Image();
+  img.onerror = () => done();
   img.onload = () => {
     imageEl = img; imageDataURL = url;
     if (takeColours) {
@@ -599,18 +601,22 @@ function setImage(url, takeColours = false) {
     }
     syncControls(); // also shows the picture's zoom / position / rotation sliders
     schedule();
+    done();
   };
   img.src = url;
+  });
 }
 
 // The panel takes its shape from a picture: its silhouette (see silhouette.js).
 // fresh: picked just now (not from a saved design): the panel switches to it,
 // gets its proportions, and the pieces along the outline get smaller.
 function setShapeImage(url, fresh = false) {
+  return new Promise((done) => {
   const img = new Image();
+  img.onerror = () => done();
   img.onload = () => {
     const sil = makeSilhouette(img);
-    if (!sil) { alert('No shape found in this picture: it seems to be all background.'); return; }
+    if (!sil) { alert('No shape found in this picture: it seems to be all background.'); return done(); }
     setSilhouette(sil); shapeURL = url;
     // a saved design keeps its own palette (picked filaments included)
     if (!fresh) paletteFrom = { sil, n: Math.max(1, S.colorCount) };
@@ -621,8 +627,10 @@ function setShapeImage(url, fresh = false) {
       requestFit();
     }
     syncControls(); schedule();
+    done();
   };
   img.src = url;
+  });
 }
 const ctrlOf = (k) => SECTIONS.flatMap(([, cs]) => cs).find((c) => c.k === k);
 // A picture as the panel shape keeps its proportions: width and height move together
@@ -1545,6 +1553,8 @@ function download(blob, name) {
 const PIC_OK = /^data:image\/(png|jpeg|webp|gif);base64,/;
 const PIC_MAX_CHARS = 1_800_000, PIC_MAX_SIDE = 2048;
 const sentPictures = new Map(); // data URL -> Promise<ref | null>
+const knownRefs = new Map();    // data URL -> ref, once stored (the share link carries it)
+const PRESET_PIC = /^presets\/[\w.-]+$/; // a built-in preset's picture: a file of the site
 function storablePicture(url, png) {
   if (PIC_OK.test(url) && url.length <= PIC_MAX_CHARS) return Promise.resolve(url);
   return new Promise((resolve, reject) => {
@@ -1573,7 +1583,9 @@ function uploadPicture(url, png) {
       const body = await storablePicture(url, png);
       const r = await fetch('/api/picture', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body });
       if (!r.ok) throw new Error('picture not stored: ' + r.status);
-      return (await r.json()).ref || null;
+      const ref = (await r.json()).ref || null;
+      if (ref) knownRefs.set(url, ref);
+      return ref;
     })().catch((e) => { console.warn(e); sentPictures.delete(url); return null; }));
   }
   return sentPictures.get(url);
@@ -1584,7 +1596,7 @@ async function pictureRefs() {
   const out = {};
   if (imageDataURL && usesImage()) { const r = await uploadPicture(imageDataURL, false); if (r) out.imageRef = r; }
   if (S.shape === 'image' && shapeURL) {
-    const r = /^presets\/[\w.-]+$/.test(shapeURL) ? shapeURL : await uploadPicture(shapeURL, true);
+    const r = PRESET_PIC.test(shapeURL) ? shapeURL : await uploadPicture(shapeURL, true);
     if (r) out.shapeImageRef = r;
   }
   return out;
@@ -1626,10 +1638,16 @@ function thumbnail() {
     const c = document.createElement('canvas');
     c.width = W; c.height = H;
     c.getContext('2d').drawImage(src, 0, 0, W, H);
-    for (const q of [0.72, 0.5]) {
+    for (const q of [0.72, 0.5, 0.35]) {
       const url = c.toDataURL('image/jpeg', q);
       if (url.length <= 45000) return url;
     }
+    // a very busy design: a smaller picture rather than none
+    const small = document.createElement('canvas');
+    small.width = 240; small.height = 180;
+    small.getContext('2d').drawImage(c, 0, 0, 240, 180);
+    const url = small.toDataURL('image/jpeg', 0.5);
+    if (url.length <= 45000) return url;
   } catch { /* no thumbnail then */ } finally {
     people.forEach((m) => { m.visible = true; });
     renderer.setPixelRatio(ratio);
@@ -1890,9 +1908,11 @@ reqForm.onsubmit = async (e) => {
 
 // ---------- the design in the URL (share a link; Back / Forward = undo / redo) ----------
 // #v=1&width=650&palette=203a35-527166-…&brands=bambu-esun: only what differs
-// from DEFAULTS. The uploaded photo never goes in (too big).
-// Show blades and Wall tiles are preview views, so they never go in either.
-const URL_SKIP = ['image', 'mount', 'showPieces', 'fullDetail'];
+// from DEFAULTS. A picture goes in as a ref (shapePic, pic): a built-in preset's
+// picture by its path (always), an uploaded one by its stored ref once Share (or
+// an export) has stored it; the link then loads it from /api/picture.
+// Show blades and Wall tiles are preview views, so they never go in.
+const URL_SKIP = ['image', 'mount', 'showPieces', 'fullDetail', 'shapePic', 'pic'];
 const isHex = (s) => /^#[0-9a-f]{6}$/i.test(s);
 function designHash(s) {
   const p = new URLSearchParams({ v: '1' });
@@ -1903,6 +1923,11 @@ function designHash(s) {
     else if (typeof v === 'boolean') p.set(k, v ? '1' : '0');
     else if (typeof v === 'number' || typeof v === 'string') p.set(k, isHex(v) ? v.slice(1) : String(v));
   }
+  if (s.shape === 'image' && shapeURL) {
+    const ref = PRESET_PIC.test(shapeURL) ? shapeURL : knownRefs.get(shapeURL);
+    if (ref) p.set('shapePic', ref);
+  }
+  if (imageDataURL && (s.heightPattern === 'image' || s.colorMode === 'image') && knownRefs.has(imageDataURL)) p.set('pic', knownRefs.get(imageDataURL));
   return '#' + p.toString();
 }
 // null when the hash holds no design
@@ -1924,6 +1949,31 @@ function designFromHash(hash) {
   }
   // URLs postdate the separate lean centre: a missing one is the default, not the surface centre
   return { ...structuredClone(DEFAULTS), ...withoutObsolete({ dirCenterX: DEFAULTS.dirCenterX, dirCenterY: DEFAULTS.dirCenterY, ...out }) };
+}
+// The pictures a link names (see designHash): loaded, then taken as the
+// design's own (its size and colours stay as in the link)
+async function picturesFromHash(hash) {
+  const p = new URLSearchParams(hash.replace(/^#/, ''));
+  const urlOf = async (ref) => {
+    if (PRESET_PIC.test(ref)) return ref;
+    if (!/^[0-9a-f]{64}$/.test(ref)) return null;
+    for (const [url, r] of knownRefs) if (r === ref) return url;
+    const res = await fetch('/api/picture?ref=' + ref);
+    if (!res.ok) throw new Error('picture ' + res.status);
+    const blob = await res.blob();
+    const url = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = no; fr.readAsDataURL(blob); });
+    knownRefs.set(url, ref);
+    return url;
+  };
+  let lost = false;
+  const shapeRef = p.get('shapePic'), picRef = p.get('pic');
+  if (shapeRef && S.shape === 'image') {
+    try { const u = await urlOf(shapeRef); if (u && u !== shapeURL) await setShapeImage(u); } catch (e) { console.warn(e); lost = true; }
+  }
+  if (picRef) {
+    try { const u = await urlOf(picRef); if (u && u !== imageDataURL) await setImage(u); } catch (e) { console.warn(e); lost = true; }
+  }
+  if (lost) alert('The picture of this design could not be loaded (no connection, or it is no longer stored).');
 }
 // While a slider is dragged or a number typed, the same history entry is
 // rewritten; the next finished action (change event, click) starts a new one.
@@ -1964,15 +2014,21 @@ window.addEventListener('popstate', () => {
   S = d;
   syncControls(); syncBoardBtn(); schedule();
   clearTimeout(urlTimer); urlTimer = 0; // this entry already holds the design
+  picturesFromHash(location.hash);
 });
 // "Share" over the view: copies the link to this design
+// (with the design's pictures: stored first, so the link can name them)
 async function copyLink(btn) {
-  writeURL();
   const label = btn.textContent;
+  const flags = designFlags();
+  let refs = {};
+  if (flags.hasImage || flags.hasShapeImage) { btn.textContent = 'Preparing link…'; refs = await pictureRefs(); }
+  const missing = (flags.hasImage && !refs.imageRef) || (flags.hasShapeImage && !refs.shapeImageRef);
+  writeURL();
   try {
     await navigator.clipboard.writeText(location.href);
-    btn.textContent = imageEl || shapeSil() ? 'Copied (no photo)' : 'Copied!';
-  } catch { prompt('Copy this link:', location.href); }
+    btn.textContent = missing ? 'Copied (without picture)' : 'Copied!';
+  } catch { btn.textContent = label; prompt('Copy this link:', location.href); }
   setTimeout(() => { btn.textContent = label; }, 1500);
 }
 const shareBtn = document.getElementById('shareLink');
@@ -2020,6 +2076,7 @@ if (openPictures) {
       ') and the design is rebuilt as it was: its size and colours stay as saved.'), 300);
   }
 }
+if (fromURL) await picturesFromHash(location.hash);
 history.replaceState({ i: histPos }, '', designHash(S));
 syncHistBtns();
 
