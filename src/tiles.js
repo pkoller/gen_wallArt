@@ -12,6 +12,8 @@ const SEAM = 0.15;    // gap on each side of a tile seam
 // KEY_FIT smaller than the pockets on each side. 0.05 mm snaps in firmly
 // (tested on 25 mm pieces; 0.1 mm and more wobble and fall out).
 const POCKET_GROW = 0.15, KEY_FIT = 0.05;
+// at least this much tile between two bow-tie pockets
+const KEY_WALL = 1;
 // Bow-tie sizes: a seam with no room for the full key gets a smaller one
 export const KEY_SCALES = [1, 0.7, 0.5];
 
@@ -182,6 +184,30 @@ function bowtie(s, grow = 0, scale = 1) {
   const pitch = s.cell + s.gap;
   const a = Math.min(14, 0.22 * pitch) * (scale || 1), b = 0.62 * a, n = 0.32 * a;
   return [[-a - grow, -b - grow], [0, -n - grow], [a + grow, -b - grow], [a + grow, b + grow], [0, n + grow], [-a - grow, b + grow]];
+}
+
+// Do two polygons overlap (an edge crossing, or one inside the other)?
+function polygonsOverlap(A, B) {
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  for (let i = 0; i < A.length; i++) {
+    const a1 = A[i], a2 = A[(i + 1) % A.length];
+    for (let j = 0; j < B.length; j++) {
+      const b1 = B[j], b2 = B[(j + 1) % B.length];
+      if (cross(a1, a2, b1) * cross(a1, a2, b2) < 0 && cross(b1, b2, a1) * cross(b1, b2, a2) < 0) return true;
+    }
+  }
+  return pointInPolygon(A[0][0], A[0][1], B) || pointInPolygon(B[0][0], B[0][1], A);
+}
+
+// Do any two connector pockets (with a wall of KEY_WALL mm between) overlap?
+// Returns the pairs of connectors that do.
+export function overlappingConnectors(s, connectors) {
+  const polys = connectors.map((c) => place(bowtie(s, POCKET_GROW + KEY_WALL / 2, c.scale), c.x, c.y, c.ang));
+  const bad = [];
+  for (let i = 0; i < polys.length; i++) for (let j = i + 1; j < polys.length; j++) {
+    if (polygonsOverlap(polys[i], polys[j])) bad.push([connectors[i], connectors[j]]);
+  }
+  return bad;
 }
 
 const place = (pts, x, y, ang) => {
@@ -397,8 +423,16 @@ export function planTiles(s, layout) {
     t.screws = pick.map(({ x, y, piece, hidden }) => ({ x, y, piece: piece.n, hidden }));
   }
 
-  // connectors: bow-ties across tile seams, `s.connectors` per pair of tiles
+  // connectors: bow-ties across tile seams, `s.connectors` per pair of tiles.
+  // Two pockets must never overlap (near a corner where three tiles meet, the
+  // keys of two seams can land on top of each other and neither would click in).
   const connectors = [];
+  const taken = []; // pocket outlines (with a wall between) of the keys placed so far
+  const outlineOf = (c) => place(bowtie(s, POCKET_GROW + KEY_WALL / 2, c.scale), c.x, c.y, c.ang);
+  const clash = (c) => { const o = outlineOf(c); return taken.some((t) => polygonsOverlap(o, t)); };
+  const take = (c) => { taken.push(outlineOf(c)); };
+  // the bow-ties across bridges cannot move: they go first
+  for (const b of bridges) if (b.joint) take(b.joint);
   if (s.connectors > 0) {
     const seams = new Map();
     for (const [p, q, edge] of pairs) {
@@ -408,24 +442,29 @@ export function planTiles(s, layout) {
       seams.get(k).push([p, q, edge]);
     }
     const connZone = cut ? insetConvex(cut, 1) : null;
-    for (const [k, list] of seams) {
+    // seams with the fewest spots choose first
+    const order = new Map([...seams.keys()].map((k, i) => [k, i]));
+    for (const [k, list] of [...seams].sort((m, n) => m[1].length - n[1].length)) {
       const [ka, kb] = k.split('-').map(Number);
-      // every corner must sit over one of the two tiles, clear of screws; the
-      // biggest key that fits somewhere on the seam
-      let fits = [], shape = null;
+      // every corner must sit over one of the two tiles, clear of screws and of
+      // the other keys; the biggest key that fits somewhere on the seam
+      let ok = [];
       for (const scale of KEY_SCALES) {
-        shape = bowtie(s, 0.5, scale);
-        fits = list.filter(([p, q, edge]) => keyFits(s, shape, p, q, edge, ka, kb, pieces, cellOf, connZone))
-          .map(([, , { x, y, ang }]) => ({ x, y, ang, a: ka, b: kb, scale }));
-        if (fits.length) break;
-      }
-      const free = (c) => (t) => t.screws.every((sc) => Math.hypot(sc.x - c.x, sc.y - c.y) > shape[2][0] + headR + 1);
-      let ok = fits.filter((c) => [tileOf.get(ka), tileOf.get(kb)].every(free(c)));
-      if (!ok.length && fits.length) {
-        // only screws in the way: the seam keeps its key, the screw goes (the tiles must hold together)
-        const c = fits[Math.floor(fits.length / 2)];
-        for (const t of [tileOf.get(ka), tileOf.get(kb)]) t.screws = t.screws.filter((sc) => Math.hypot(sc.x - c.x, sc.y - c.y) > shape[2][0] + headR + 1);
-        ok = [c];
+        const shape = bowtie(s, 0.5, scale);
+        const fits = list.filter(([p, q, edge]) => keyFits(s, shape, p, q, edge, ka, kb, pieces, cellOf, connZone))
+          .map(([, , { x, y, ang }]) => ({ x, y, ang, a: ka, b: kb, scale }))
+          .filter((c) => !clash(c));
+        if (!fits.length) continue;
+        const reach = shape[2][0] + headR + 1;
+        const free = (c) => (t) => t.screws.every((sc) => Math.hypot(sc.x - c.x, sc.y - c.y) > reach);
+        ok = fits.filter((c) => [tileOf.get(ka), tileOf.get(kb)].every(free(c)));
+        if (!ok.length) {
+          // only screws in the way: the seam keeps its key, the screw goes (the tiles must hold together)
+          const c = fits[Math.floor(fits.length / 2)];
+          for (const t of [tileOf.get(ka), tileOf.get(kb)]) t.screws = t.screws.filter((sc) => Math.hypot(sc.x - c.x, sc.y - c.y) > reach);
+          ok = [c];
+        }
+        break;
       }
       if (!ok.length) continue;
       const u = [Math.cos(ok[0].ang), Math.sin(ok[0].ang)];
@@ -433,13 +472,23 @@ export function planTiles(s, layout) {
       const want = Math.min(s.connectors, ok.length);
       const used = new Set();
       for (let c = 0; c < want; c++) {
-        const idx = Math.round(((c + 0.5) / want) * ok.length - 0.5);
-        if (used.has(idx)) continue;
+        // evenly spread along the seam; a spot next to a key already placed
+        // (on this seam or another) gives way to the nearest free one
+        const idx0 = Math.round(((c + 0.5) / want) * ok.length - 0.5);
+        const idx = ok.map((_, i) => i).sort((m, n) => Math.abs(m - idx0) - Math.abs(n - idx0))
+          .find((i) => !used.has(i) && !clash(ok[i]));
+        if (idx === undefined) break;
         used.add(idx);
-        connectors.push(ok[idx]);
-        tileOf.get(ok[idx].a).pockets.push(ok[idx]);
-        tileOf.get(ok[idx].b).pockets.push(ok[idx]);
+        take(ok[idx]);
+        connectors.push({ ...ok[idx], seam: order.get(k), idx });
       }
+    }
+    // numbered seam by seam, along each seam, as before
+    connectors.sort((m, n) => m.seam - n.seam || m.idx - n.idx);
+    for (const c of connectors) {
+      delete c.seam; delete c.idx;
+      tileOf.get(c.a).pockets.push(c);
+      tileOf.get(c.b).pockets.push(c);
     }
   }
   // a bow-tie across every bridge that ends on another tile (even with
@@ -450,6 +499,8 @@ export function planTiles(s, layout) {
     tileOf.get(b.joint.b).pockets.push(b.joint);
   }
   connectors.forEach((c, i) => { c.n = i + 1; });
+  // check: no two pockets overlap (they would not click in)
+  for (const [m, n] of overlappingConnectors(s, connectors)) console.warn(`connectors ${m.n} and ${n.n} overlap`);
   for (const p of pieces) delete p.tileKey;
   const keyhole = s.keyhole ? placeKeyhole(s, tiles, connectors, cut) : null;
   return { tiles, connectors, keyY: d.keyY, cut, keyhole, bridges };

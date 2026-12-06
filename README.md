@@ -55,7 +55,7 @@ Everything runs client-side. There is no server, account or build step.
     with its number recessed into the back
   - modular wall tiles sized to the build plate, with countersunk screw holes,
     click pins (a barbed sleeve with four springy fingers, standing in a moat in the tile; two per piece from 50 mm up, plus key pin) and bow-tie connectors between tiles
-    (two per seam); a keyhole in the top-centre tile, right above the centre of
+    (two per seam where there is room; two pockets never overlap, also where three tiles meet); a keyhole in the top-centre tile, right above the centre of
     mass, to hang the panel on one nail
   - plate maps, a 1:1 assembly map, and a README with mounting steps
   - optional 1:1 wooden-board cutting template (full size and A4 pages)
