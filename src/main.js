@@ -36,7 +36,7 @@ const PALETTES = {
 };
 
 // favourites: shown first, with a picture (presets/thumbs/<file>.jpg)
-const FAVOURITES = { 'Big Autumn circle': 'big-autumn-circle', 'Ice cream cone': 'ice-cream-cone', 'Ice ice baby': 'ice-ice-baby', 'White lava': 'white-lava' };
+const FAVOURITES = { 'Big Autumn circle': 'big-autumn-circle', 'Ice cream cone': 'ice-cream-cone', 'Ice ice baby': 'ice-ice-baby', 'White lava': 'white-lava', 'Monochrome flower': 'monochrome-flower', 'Square ring': 'square-ring' };
 
 const PRESETS = {
   'Autumn circles': { width: 650, height: 350, cell: 25, gap: 0.5, edgeCut: 5, edgeBladesFree: true, base: 4, minHeight: 17, maxHeight: 45, heightFreq: 1.25, spiralArms: 8, heightInvert: true, centerX: 0.39, dirCenterX: 0.39, tipCut: 0.21, smoothTops: true, concavity: 1, reach: 1, bendy: true, colorFreq: 2.5, palette: ['#4d3324', '#b15533', '#ff9016', '#ff9016', '#e4bd68', '#68724d'], brands: ['bambu'], seed: 42, tileThickness: 3, tileColor: '#ff9016', boardThickness: 6, boardMargin: 30, wood: 'pine' },

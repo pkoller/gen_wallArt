@@ -4,7 +4,7 @@
 // - Libraries from the CDNs: their URLs carry a version, so cache first.
 // - /api/* and the gallery (behind Cloudflare Access): never cached.
 // Bump CACHE when the list below changes in a way old caches should not keep.
-const CACHE = 'wallart-v5';
+const CACHE = 'wallart-v6';
 
 const APP = [
   './', 'index.html', 'style.css', 'manifest.webmanifest',
@@ -12,7 +12,7 @@ const APP = [
   'src/main.js', 'src/board.js', 'src/csg.js', 'src/export.js', 'src/fields.js', 'src/filaments.js', 'src/filament-brands.js', 'src/filename.js',
   'src/geometry.js', 'src/human.js', 'src/layout.js', 'src/noise.js', 'src/pricing.js', 'src/randomize.js',
   'src/shapes.js', 'src/silhouette.js', 'src/template.js', 'src/tiles.js', 'src/tilings.js', 'src/bambu-a1.json', 'presets/ice-cream.png', 'presets/burger.png',
-  'presets/thumbs/big-autumn-circle.jpg', 'presets/thumbs/ice-cream-cone.jpg', 'presets/thumbs/ice-ice-baby.jpg', 'presets/thumbs/white-lava.jpg',
+  'presets/thumbs/big-autumn-circle.jpg', 'presets/thumbs/ice-cream-cone.jpg', 'presets/thumbs/ice-ice-baby.jpg', 'presets/thumbs/white-lava.jpg', 'presets/thumbs/monochrome-flower.jpg', 'presets/thumbs/square-ring.jpg',
 ];
 const LIBS = [
   'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js',
