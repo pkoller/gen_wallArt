@@ -35,6 +35,9 @@ const PALETTES = {
   'Coral reef': ['#03494a', '#0f7173', '#f05d5e', '#f9a387', '#fde8d7', '#272932'],
 };
 
+// favourites: shown first, with a picture (presets/thumbs/<file>.jpg)
+const FAVOURITES = { 'Big Autumn circle': 'big-autumn-circle', 'Ice cream cone': 'ice-cream-cone', 'Ice ice baby': 'ice-ice-baby', 'White lava': 'white-lava' };
+
 const PRESETS = {
   'Autumn circles': { width: 650, height: 350, cell: 25, gap: 0.5, edgeCut: 5, edgeBladesFree: true, base: 4, minHeight: 17, maxHeight: 45, heightFreq: 1.25, spiralArms: 8, heightInvert: true, centerX: 0.39, dirCenterX: 0.39, tipCut: 0.21, smoothTops: true, concavity: 1, reach: 1, bendy: true, colorFreq: 2.5, palette: ['#4d3324', '#b15533', '#ff9016', '#ff9016', '#e4bd68', '#68724d'], brands: ['bambu'], seed: 42, tileThickness: 3, tileColor: '#ff9016', boardThickness: 6, boardMargin: 30, wood: 'pine' },
   'Big Autumn circle': { width: 800, gap: 0.5, edgeCut: 5, edgeBladesFree: true, base: 4, minHeight: 25, maxHeight: 70, heightFreq: 1.25, spiralArms: 8, heightInvert: true, centerX: 0.37, dirCenterX: 0.37, tipCut: 0.21, smoothTops: true, concavity: 1, reach: 1, bendy: true, colorFreq: 2.5, palette: ['#4d3324', '#b15533', '#ff9016', '#ff9016', '#e4bd68', '#68724d'], brands: ['bambu'], seed: 42, tileThickness: 3, tileColor: '#ff9016', boardThickness: 6, boardMargin: 30, wood: 'pine' },
@@ -260,6 +263,7 @@ function buildPresetBox() {
   const box = document.createElement('section');
   box.className = 'preset-box';
   box.innerHTML = `<h2>Presets</h2>
+    <div class="presets favs"></div>
     <div class="presets builtin"></div>
     <div class="presets user"></div>
     <form class="preset-save">
@@ -267,8 +271,24 @@ function buildPresetBox() {
       <button type="submit">Save preset</button>
     </form>
     <div class="preset-msg"></div>`;
+  const favs = box.querySelector('.favs');
+  for (const [name, file] of Object.entries(FAVOURITES)) {
+    if (!PRESETS[name]) continue;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'fav';
+    b.title = 'Built-in preset (cannot be overwritten)';
+    const img = document.createElement('img');
+    img.src = `presets/thumbs/${file}.jpg`; img.alt = ''; img.loading = 'lazy';
+    const label = document.createElement('span');
+    label.textContent = name;
+    b.append(img, label);
+    b.onclick = () => applyPreset(PRESETS[name]);
+    favs.appendChild(b);
+  }
   const builtin = box.querySelector('.builtin');
   for (const name of Object.keys(PRESETS)) {
+    if (name in FAVOURITES) continue;
     const b = document.createElement('button');
     b.type = 'button';
     b.textContent = name;

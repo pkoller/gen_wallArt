@@ -214,6 +214,11 @@ body:not(.stats-hidden) .stats-open, body.stats-hidden #stats { display: none; }
 .palettes > button span { width: 100%; font-size: 11px; color: #555; margin-top: 3px; }
 .palette-tools { grid-column: 1 / -1; display: flex; gap: 6px; }
 .single-color { width: 40px; height: 26px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; }
+.presets.favs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.presets.favs:empty { display: none; }
+.fav { display: flex; flex-direction: column; gap: 4px; padding: 4px 4px 6px; text-align: center; overflow: hidden; }
+.fav img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 4px; background: #eee; display: block; }
+.fav span { font-size: 12px; line-height: 1.2; }
 .presets.user { margin-top: 6px; }
 .presets.user:empty { display: none; }
 .user-preset { display: inline-flex; }
