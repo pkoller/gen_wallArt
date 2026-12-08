@@ -219,6 +219,11 @@ body:not(.stats-hidden) .stats-open, body.stats-hidden #stats { display: none; }
 .fav { display: flex; flex-direction: column; gap: 4px; padding: 4px 4px 6px; text-align: center; overflow: hidden; }
 .fav img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 4px; background: #eee; display: block; }
 .fav span { font-size: 12px; line-height: 1.2; }
+@media (max-width: 760px) {
+  .presets.favs { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .fav { padding: 3px 3px 4px; gap: 3px; }
+  .fav span { font-size: 11px; }
+}
 .presets.user { margin-top: 6px; }
 .presets.user:empty { display: none; }
 .user-preset { display: inline-flex; }
