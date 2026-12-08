@@ -53,26 +53,26 @@
       <div class="price" title="Rough estimate incl. printing, materials, assembly and shipping. You get an exact quote by email.">
         <span>Estimated price</span><b id="priceRange">–</b><small>incl. shipping</small>
       </div>
-      <button id="requestPrint" class="cta big" title="Have this design printed and delivered">Request this print</button>
+      <button id="requestPrint" class="cta big" title="Questions about the generator or this design? Write to us">Questions?</button>
     </div>
     <div id="busy" hidden>Building print kit…</div>
   </main>
   <dialog id="requestDlg" aria-labelledby="reqTitle">
     <form id="requestForm" novalidate>
-      <h2 id="reqTitle">Request a print</h2>
-      <p class="muted">Like what you made? Send us this design and we'll get back to you with a price and delivery time. No obligation.</p>
+      <h2 id="reqTitle">Questions?</h2>
+      <p class="muted">Questions about the generator or your design? Write to us and we'll reply by email. Your current design is sent along so we can see what you mean.</p>
       <div class="req-design"><img id="reqThumb" alt="Your design" /><div id="reqSummary"></div></div>
       <label>Name *<input name="name" required maxlength="100" autocomplete="name" /></label>
       <label>Email *<input name="email" type="email" required maxlength="200" autocomplete="email" /></label>
       <label>City / country<input name="place" maxlength="200" autocomplete="address-level2" /></label>
-      <label>Message<textarea name="message" rows="3" maxlength="2000" placeholder="Questions, wishes, deadline…"></textarea></label>
+      <label>Message<textarea name="message" rows="3" maxlength="2000" placeholder="Your question…"></textarea></label>
       <label class="hp" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off" /></label>
-      <label class="check"><input type="checkbox" name="consent" required /><span>I agree that my details and this design are stored and used to answer my request (<a href="datenschutz.html" target="_blank">privacy</a>).</span></label>
+      <label class="check"><input type="checkbox" name="consent" required /><span>I agree that my details and this design are stored and used to answer my message (<a href="datenschutz.html" target="_blank">privacy</a>).</span></label>
       <div id="turnstile"></div>
       <p id="reqMsg" role="status"></p>
       <div class="dlg-btns">
         <button type="button" id="reqCancel">Cancel</button>
-        <button type="submit" class="cta" id="reqSend">Send request</button>
+        <button type="submit" class="cta" id="reqSend">Send</button>
       </div>
     </form>
   </dialog>

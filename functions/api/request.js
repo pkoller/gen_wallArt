@@ -43,7 +43,7 @@ async function turnstileOk(token, env, fetcher) {
 }
 
 export async function onRequestPost({ request, env }, fetcher = fetch) {
-  if (!enabled(env)) return fail(503, 'Print requests are not set up yet.');
+  if (!enabled(env)) return fail(503, 'The contact form is not set up yet.');
   const body = await request.text();
   if (body.length > MAX_BYTES) return fail(413, 'Request too large.');
   let d;
@@ -108,7 +108,7 @@ async function sendWeb3Forms(env, fetcher, r) {
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({
       access_key: env.WEB3FORMS_KEY,
-      subject: `Print request #${r.id}: ${r.s.width} × ${r.s.height} mm, ${r.pieces ?? '?'} pieces, from ${r.name}`.slice(0, 200),
+      subject: `Question #${r.id}: ${r.s.width} × ${r.s.height} mm, ${r.pieces ?? '?'} pieces, from ${r.name}`.slice(0, 200),
       from_name: 'Wall Art Generator',
       replyto: r.email,
       Name: r.name, Email: r.email, Location: r.place || '–',
@@ -123,19 +123,19 @@ async function sendWeb3Forms(env, fetcher, r) {
 
 async function sendMail(env, fetcher, r) {
   const sm = summary(r.s, r.pieces, r.grams);
-  const subject = `Print request #${r.id}: ${r.s.width} × ${r.s.height} mm, ${r.pieces ?? '?'} pieces, from ${r.name}`.slice(0, 200);
+  const subject = `Question #${r.id}: ${r.s.width} × ${r.s.height} mm, ${r.pieces ?? '?'} pieces, from ${r.name}`.slice(0, 200);
   const rows = [
     ['Name', r.name], ['Email', r.email], ['Location', r.place || '–'],
     ['Size', sm.size], ['Pieces', sm.pieces], ['Colours', sm.colours.join(', ')], ['Board', sm.board], ['Price shown', sm.price],
   ];
   const html = `<div style="font:14px/1.5 system-ui,sans-serif;color:#1c1c1c">
-    <h2 style="margin:0 0 12px">New print request #${r.id}</h2>
+    <h2 style="margin:0 0 12px">New question #${r.id}</h2>
     ${r.thumb ? '<p><img src="cid:preview" alt="" width="400" style="border-radius:8px;max-width:100%"></p>' : ''}
     <table style="border-collapse:collapse">${rows.map(([k, v]) => `<tr><td style="padding:2px 12px 2px 0;color:#777">${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</table>
     ${r.message ? `<p style="white-space:pre-wrap;background:#f5f3ef;padding:10px;border-radius:6px">${esc(r.message)}</p>` : ''}
     <p>Reply to this email to answer ${esc(r.name)} directly. The design is attached (design.json, open it with Load), and it is in the <a href="${SITE}/gallery/#requests">gallery</a>.</p>
   </div>`;
-  const text = [`New print request #${r.id}`, '', ...rows.map(([k, v]) => `${k}: ${v}`), '', r.message || '', '', `Gallery: ${SITE}/gallery/#requests`].join('\n');
+  const text = [`New question #${r.id}`, '', ...rows.map(([k, v]) => `${k}: ${v}`), '', r.message || '', '', `Gallery: ${SITE}/gallery/#requests`].join('\n');
   const attachments = [{ filename: 'design.json', content: btoa(unescape(encodeURIComponent(r.settings))) }];
   if (r.thumb) attachments.push({ filename: 'preview.jpg', content: r.thumb, content_id: 'preview' });
   const res = await fetcher('https://api.resend.com/emails', {

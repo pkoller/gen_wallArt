@@ -1831,7 +1831,7 @@ function timeStamp(d = new Date()) {
 }
 document.getElementById('screenshot').onclick = () => { showWholeDesign(); renderer.render(scene, camera); renderer.domElement.toBlob((b) => download(b, `${suggestFileName(S)}_${timeStamp()}.png`)); track('png'); };
 
-// ---------- Request a print ----------
+// ---------- Questions? (contact form, sent with the design) ----------
 // The button only shows when the site has the form set up (functions/api/request.js).
 const reqBtn = document.getElementById('requestPrint');
 const reqDlg = document.getElementById('requestDlg');
@@ -1873,7 +1873,6 @@ reqBtn.onclick = async () => {
     <b>${S.width} × ${S.height} mm</b><br>
     ${lastStats.pieces} pieces · about ${fmtGrams(lastStats.grams)}<br>
     ${colours}${S.board ? ` · ${WOODS[S.wood]?.name || S.wood} board` : ''}
-    ${lastPrice ? `<br>Estimated <b>${formatPrice(lastPrice.low)} – ${formatPrice(lastPrice.high)}</b> incl. shipping<br>${lastPrice.printing === 'farm' ? 'Ready' : `About ${Math.round(lastPrice.hours)} printer hours: ready`} in about ${lastPrice.weeks} weeks` : ''}
     ${designFlags().hasImage || designFlags().hasShapeImage ? '<br>Your picture is sent with the design.' : ''}`;
   setReqMsg('');
   reqSend.disabled = false;
@@ -1915,7 +1914,7 @@ reqForm.onsubmit = async (e) => {
     });
     const out = await r.json().catch(() => ({}));
     if (!r.ok || !out.ok) throw new Error(out.error || 'Sending failed (' + r.status + ').');
-    setReqMsg('Thank you! Your request is on its way. We will reply by email soon.', 'ok');
+    setReqMsg('Thank you! Your message is on its way. We will reply by email soon.', 'ok');
     reqForm.reset();
     setTimeout(() => { if (reqDlg.open) reqDlg.close(); }, 3500);
   } catch (err) {
