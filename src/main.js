@@ -104,6 +104,8 @@ const SECTIONS = [
     { k: 'gap', t: 'range', label: 'Gap (mm)', min: 0.5, max: 10, step: 0.5 },
     { k: 'edgeCut', t: 'range', label: 'Edge cut (mm)', min: 0, max: 100, step: 1, show: () => S.shape !== 'image' },
     { k: 'edgeBladesFree', t: 'check', label: 'Blades may grow past the cut', show: () => S.edgeCut > 0 },
+    { k: 'frameSize', t: 'range', label: 'Frame size (mm)', min: 0, max: 100, step: 1,
+      title: 'The wall tiles reach this far past the outer pieces all round, as a frame (also round the outline of a shape picture)' },
   ]],
   ['Base plate', [
     { k: 'base', t: 'range', label: 'Thickness (mm)', min: 0.6, max: 8, step: 0.2 },

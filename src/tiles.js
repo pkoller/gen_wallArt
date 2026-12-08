@@ -257,11 +257,17 @@ export function planTiles(s, layout) {
   // a tile reaches as far beyond its outermost piece centres as the cells do
   let halfW = 0, halfH = 0;
   for (const p of pieces) for (const [x, y] of p.cell) { halfW = Math.max(halfW, Math.abs(x) + s.gap / 2); halfH = Math.max(halfH, Math.abs(y) + s.gap / 2); }
+  const frame = Math.max(0, s.frameSize || 0);
   const size = Math.min(s.tileSize, s.plateSize - 2 * MARGIN);
-  const spanX = Math.max(pitch * 0.99, size - 2 * halfW);
-  const spanY = Math.max(pitch * 0.85, size - 2 * halfH);
+  // with a frame the tiles are planned a bit smaller: room for the frame bits
+  // of a neighbouring square that only this tile touches
+  const slack = Math.min(frame, size / 5);
+  const spanX = Math.max(pitch * 0.99, size - 2 * halfW - slack);
+  const spanY = Math.max(pitch * 0.85, size - 2 * halfH - slack);
   const xs = pieces.map((p) => p.x), ys = pieces.map((p) => p.y);
-  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  // a frame widens the grid of tile squares: the outer squares hold the frame
+  // and fewer pieces, so every tile with its part of the frame still fits
+  const x0 = Math.min(...xs) - frame, x1 = Math.max(...xs) + frame, y0 = Math.min(...ys) - frame, y1 = Math.max(...ys) + frame;
   let nx = Math.max(1, Math.ceil((x1 - x0) / spanX - 1e-6));
   // with a keyhole: an odd number of tile columns, so one tile sits on the centre line
   if (s.keyhole && nx % 2 === 0) nx += 1;
@@ -299,7 +305,7 @@ export function planTiles(s, layout) {
   // that piece's tile; a big one keeps its tiles and gets a bow-tie key across
   // the bridge.
   const bridges = bridgeIslands(s, pieces, pairs, cellOf);
-  const maxTile = s.plateSize - 2 * MARGIN;
+  const maxTile = s.plateSize - 2 * MARGIN - (frame ? Math.min(2 * frame, (s.plateSize - 2 * MARGIN) / 2) : 0);
   for (const b of bridges) {
     if (b.p.tileKey === b.q.tileKey) continue;
     const island = b.island;
@@ -503,7 +509,10 @@ export function planTiles(s, layout) {
   for (const [m, n] of overlappingConnectors(s, connectors)) console.warn(`connectors ${m.n} and ${n.n} overlap`);
   for (const p of pieces) delete p.tileKey;
   const keyhole = s.keyhole ? placeKeyhole(s, tiles, connectors, cut) : null;
-  return { tiles, connectors, keyY: d.keyY, cut, keyhole, bridges };
+  // the grid of tile squares (the frame is shared out along it); each tile's square
+  const grid = { x0, y1, tw, th, nx, ny };
+  for (const t of tiles) t.square = Math.floor(t.key / 1000);
+  return { tiles, connectors, keyY: d.keyY, cut, keyhole, bridges, grid };
 }
 
 // Does a bow-tie (shape) fit across the shared edge of p and q, every corner
@@ -692,7 +701,9 @@ function bridgeIslands(s, pieces, pairs, cellOf) {
 
 // Flat tile outlines (CrossSection), one per tile. Caller frees them.
 export function tileSections(W, s, plan) {
-  return plan.tiles.map((t) => {
+  const frame = Math.max(0, s.frameSize || 0);
+  const limit = s.plateSize - 2 * MARGIN; // a tile must fit on the build plate
+  const bases = plan.tiles.map((t) => {
     const k = scope();
     try {
       const cells = t.pieces.map((p) => cellPolygon(s, p, 0.02));
@@ -710,10 +721,134 @@ export function tileSections(W, s, plan) {
       // close hairline gaps between cells that count as neighbours (cells of
       // mixed sizes do not always meet exactly): the tile stays one piece
       const close = 0.012 * (s.cell + s.gap) + 0.3;
-      cs = k(k(cs.offset(close, 'Miter', 2)).offset(-close, 'Miter', 2));
-      return cs.offset(-(SEAM + 0.02), 'Miter', 2);
+      return k(cs.offset(close, 'Miter', 2)).offset(-close, 'Miter', 2);
     } finally { k.free(); }
   });
+  if (frame > 0 && bases.length) {
+    // Frame: the backing grows `frame` mm past the outer pieces all round, and
+    // the tiles along the outline share it out (a seam runs across it where
+    // two tiles meet).
+    const k = scope();
+    try {
+      const whole = k(W.CrossSection.union(bases));
+      // the outer edge smoothed over the notches between the outer pieces
+      const r = 0.5 * (s.cell + s.gap);
+      const outer = k(k(whole.offset(frame + r, 'Round', 2, 64)).offset(-r, 'Round', 2, 64));
+      const ring = k(outer.subtract(whole));
+      // The ring is cut along the grid of tile squares, so a tile gets the frame
+      // in its own square and still fits on the build plate. Each bit of ring
+      // goes to the tile of its square if it touches that tile, else to a tile
+      // it touches (cells or frame already given out); bits that touch none yet
+      // wait for the next round.
+      const g = plan.grid;
+      const bits = [];
+      for (let tj = 0; tj < g.ny; tj++) for (let ti = 0; ti < g.nx; ti++) {
+        // the outer squares reach on outwards (the ring may stick out of the grid)
+        const gx0 = ti <= 0 ? -1e5 : g.x0 + ti * g.tw, gx1 = ti >= g.nx - 1 ? 1e5 : g.x0 + (ti + 1) * g.tw;
+        const gy1 = tj <= 0 ? 1e5 : g.y1 - tj * g.th, gy0 = tj >= g.ny - 1 ? -1e5 : g.y1 - (tj + 1) * g.th;
+        const sq = k(k(W.CrossSection.square([gx1 - gx0, gy1 - gy0])).translate([gx0, gy0]));
+        for (const part of k(ring.intersect(sq)).decompose()) {
+          k(part);
+          if (part.area() > 0.5) bits.push({ part, square: tj * g.nx + ti });
+        }
+      }
+      const fits = (cs, part) => {
+        const b = k(cs.add(part)).bounds();
+        return b.max[0] - b.min[0] <= limit + 0.5 && b.max[1] - b.min[1] <= limit + 0.5;
+      };
+      // shares an edge (at least ~5 mm), not just a corner: the tile stays one piece
+      const contact = (cs, part) => k(k(cs.offset(0.6, 'Miter', 2)).intersect(part)).area();
+      const touches = (cs, part) => contact(cs, part) > 3;
+      // a bit too big for every tile it touches is halved across its longer side
+      const halve = (bit) => {
+        const bb = bit.part.bounds(), w = bb.max[0] - bb.min[0], h = bb.max[1] - bb.min[1];
+        const cut = w >= h
+          ? [[bb.min[0] - 1, bb.min[1] - 1, bb.min[0] + w / 2, bb.max[1] + 1], [bb.min[0] + w / 2, bb.min[1] - 1, bb.max[0] + 1, bb.max[1] + 1]]
+          : [[bb.min[0] - 1, bb.min[1] - 1, bb.max[0] + 1, bb.min[1] + h / 2], [bb.min[0] - 1, bb.min[1] + h / 2, bb.max[0] + 1, bb.max[1] + 1]];
+        return cut.flatMap(([ax, ay, bx, by]) => k(bit.part.intersect(k(k(W.CrossSection.square([bx - ax, by - ay])).translate([ax, ay])))).decompose()
+          .map((p) => ({ part: k(p), square: bit.square })).filter((p) => p.part.area() > 0.5));
+      };
+      let left = bits;
+      for (let round = 0; round < 24 && left.length; round++) {
+        const next = [];
+        for (const bit of left) {
+          const cands = bases.map((cs, i) => i).filter((i) => touches(bases[i], bit.part));
+          // own square first, then the tile it shares the longest edge with
+          cands.sort((a, b) => (plan.tiles[b].square === bit.square) - (plan.tiles[a].square === bit.square)
+            || contact(bases[b], bit.part) - contact(bases[a], bit.part));
+          let i = cands.find((c) => fits(bases[c], bit.part));
+          if (i === undefined && round >= 22 && cands.length) {
+            // last resort: cut the bit back to what still fits on the build
+            // plate with a tile it touches (the frame gets narrower there)
+            let best = null;
+            for (const c of cands) {
+              const b = bases[c].bounds();
+              const bx0 = b.max[0] - limit, by0 = b.max[1] - limit;
+              const box = k(k(W.CrossSection.square([b.min[0] + limit - bx0, b.min[1] + limit - by0])).translate([bx0, by0]));
+              const part = k(bit.part.intersect(box));
+              if (!best || part.area() > best.part.area()) best = { c, part };
+            }
+            if (best.part.area() > 0.5) bit.part = best.part, i = best.c;
+            else continue; // nothing fits: this bit stays off
+          }
+          if (i === undefined) {
+            const bb = bit.part.bounds();
+            // touching tiles but none has room: in halves (not too small)
+            if (round >= 1 && Math.max(bb.max[0] - bb.min[0], bb.max[1] - bb.min[1]) > 8) next.push(...halve(bit));
+            else next.push(bit);
+            continue;
+          }
+          const grown = bases[i].add(bit.part);
+          bases[i].delete();
+          bases[i] = grown;
+        }
+        left = next;
+      }
+    } finally { k.free(); }
+  }
+  const out = bases.map((cs) => cs.offset(-(SEAM + 0.02), 'Miter', 2));
+  if (frame > 0) {
+    // a frame bit that ended up hanging on its tile by a thread (lost at the
+    // seam offset) goes to a neighbour it shares an edge with
+    const k = scope();
+    try {
+      for (let pass = 0; pass < 3; pass++) {
+        let moved = false;
+        out.forEach((cs, i) => {
+          const parts = cs.decompose().map((p) => k(p)).filter((p) => p.area() > 0.5);
+          if (parts.length < 2) return;
+          parts.sort((a, b) => b.area() - a.area());
+          for (const bit of parts.slice(1)) {
+            const grown = k(bit.offset(SEAM + 0.02 + 0.6, 'Miter', 2));
+            // the bit as it was before the seam offset moves over (outlines kept
+            // in step), to a neighbour that still fits on the build plate; with
+            // none, the loose bit is left off
+            const nb = k(bases[i].intersect(k(bit.offset(SEAM + 0.05, 'Miter', 2))));
+            // (and where it really joins on: that tile stays one piece)
+            const j = out.findIndex((o, n) => n !== i && k(o.intersect(grown)).area() > 3 && (() => {
+              const both = k(bases[n].add(nb)), b = both.bounds();
+              if (b.max[0] - b.min[0] > limit + 0.5 || b.max[1] - b.min[1] > limit + 0.5) return false;
+              const whole = (c) => k(c.offset(-(SEAM + 0.02), 'Miter', 2)).decompose().map((p) => k(p)).filter((p) => p.area() > 0.5).length;
+              return whole(both) <= whole(bases[n]);
+            })());
+            if (j >= 0) {
+              const bj = bases[j].add(nb);
+              bases[j].delete(); bases[j] = bj;
+              out[j].delete(); out[j] = bj.offset(-(SEAM + 0.02), 'Miter', 2);
+            }
+            const bi = bases[i].subtract(nb);
+            bases[i].delete(); bases[i] = bi;
+            const rest = cs.subtract(bit);
+            out[i].delete(); out[i] = cs = rest;
+            moved = true;
+          }
+        });
+        if (!moved) break;
+      }
+    } finally { k.free(); }
+  }
+  bases.forEach((cs) => cs.delete());
+  return out;
 }
 
 // The piece that carries the tile number on the tile's back (kept solid)

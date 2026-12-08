@@ -23,6 +23,7 @@ export const DEFAULTS = {
   gap: 1.5,             // gap between neighbouring pieces, mm
   edgeCut: 0,           // mm: trim the outer pieces along the outline moved this far inward (0 = off)
   edgeBladesFree: false, // with an edge cut: trimmed pieces keep their original tip (blade rises from the cut base to it)
+  frameSize: 0,         // mm: the wall tiles reach this far past the outer pieces all round (a frame; 0 = off)
   // base plate
   base: 2,              // base plate thickness, mm
   baseSize: 1,          // 0.4..1 of the cell
