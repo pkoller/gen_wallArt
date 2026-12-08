@@ -33,7 +33,9 @@ aside {
 header { padding: 16px 16px 8px; }
 h1 { font-size: 17px; margin: 0; }
 header p { margin: 2px 0 0; color: var(--muted); }
-.privacy { margin: 8px 16px 16px; font-size: 11px; line-height: 1.4; color: var(--muted); }
+.legal { margin: 0 16px 16px; font-size: 11px; color: var(--muted); }
+.legal a { color: inherit; }
+.privacy { margin: 8px 16px 4px; font-size: 11px; line-height: 1.4; color: var(--muted); }
 section { padding: 8px 16px 12px; border-top: 1px solid var(--line); }
 h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 6px 0 8px; }
 h2 .dice-mini { margin-left: 6px; padding: 0 4px; border: none; background: none; font-size: 13px; line-height: 1; cursor: pointer; opacity: .65; vertical-align: -1px; filter: grayscale(.3); }

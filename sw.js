@@ -4,10 +4,10 @@
 // - Libraries from the CDNs: their URLs carry a version, so cache first.
 // - /api/* and the gallery (behind Cloudflare Access): never cached.
 // Bump CACHE when the list below changes in a way old caches should not keep.
-const CACHE = 'wallart-v7';
+const CACHE = 'wallart-v8';
 
 const APP = [
-  './', 'index.html', 'style.css', 'manifest.webmanifest',
+  './', 'index.html', 'style.css', 'manifest.webmanifest', 'impressum.html', 'datenschutz.html', 'legal.css',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png',
   'src/main.js', 'src/board.js', 'src/csg.js', 'src/export.js', 'src/fields.js', 'src/filaments.js', 'src/filament-brands.js', 'src/filename.js',
   'src/geometry.js', 'src/human.js', 'src/layout.js', 'src/noise.js', 'src/pricing.js', 'src/randomize.js',
