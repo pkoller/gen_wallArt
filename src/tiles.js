@@ -454,12 +454,25 @@ export function planTiles(s, layout) {
       const [ka, kb] = k.split('-').map(Number);
       // every corner must sit over one of the two tiles, clear of screws and of
       // the other keys; the biggest key that fits somewhere on the seam
+      // A pocket under a click pin's moat would make that moat shallower and the
+      // pin shorter (it would click differently): keys stay clear of every moat,
+      // a smaller key if need be; only a seam with no such spot at all keeps one
+      // under a moat (the tiles must hold together)
+      const moats = s.clickMount ? [tileOf.get(ka), tileOf.get(kb)].flatMap((t) => t.pieces.flatMap((p) => mountPoint(s, p).pins.map(([px, py]) => [p.x + px, p.y + py]))) : [];
+      const mr = mountDims(s).MOAT_R;
+      const clearOfMoats = (c) => {
+        if (!moats.length) return true;
+        const poly = place(bowtie(s, POCKET_GROW, c.scale), c.x, c.y, c.ang);
+        return moats.every(([x, y]) => !pointInPolygon(x, y, poly) && edgeDistance(x, y, poly) >= mr + 1);
+      };
       let ok = [];
-      for (const scale of KEY_SCALES) {
-        const shape = bowtie(s, 0.5, scale);
+      for (const scale of [...KEY_SCALES.map((sc) => [sc, true]), ...KEY_SCALES.map((sc) => [sc, false])]) {
+        const [sc, strict] = scale;
+        if (!strict && !moats.length) break;
+        const shape = bowtie(s, 0.5, sc);
         const fits = list.filter(([p, q, edge]) => keyFits(s, shape, p, q, edge, ka, kb, pieces, cellOf, connZone))
-          .map(([, , { x, y, ang }]) => ({ x, y, ang, a: ka, b: kb, scale }))
-          .filter((c) => !clash(c));
+          .map(([, , { x, y, ang }]) => ({ x, y, ang, a: ka, b: kb, scale: sc }))
+          .filter((c) => !clash(c) && (!strict || clearOfMoats(c)));
         if (!fits.length) continue;
         const reach = shape[2][0] + headR + 1;
         const free = (c) => (t) => t.screws.every((sc) => Math.hypot(sc.x - c.x, sc.y - c.y) > reach);
