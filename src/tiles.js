@@ -465,41 +465,52 @@ export function planTiles(s, layout) {
         const poly = place(bowtie(s, POCKET_GROW, c.scale), c.x, c.y, c.ang);
         return moats.every(([x, y]) => !pointInPolygon(x, y, poly) && edgeDistance(x, y, poly) >= mr + 1);
       };
-      let ok = [];
-      for (const scale of [...KEY_SCALES.map((sc) => [sc, true]), ...KEY_SCALES.map((sc) => [sc, false])]) {
-        const [sc, strict] = scale;
-        if (!strict && !moats.length) break;
+      // Biggest keys first; if a size has fewer free spots than wanted, the
+      // rest is filled with smaller keys. Only when no size has a spot clear of
+      // the moats does the seam take one under a moat.
+      const picked = [];
+      let fallback = false;
+      for (const [sc, strict] of [...KEY_SCALES.map((x) => [x, true]), ...KEY_SCALES.map((x) => [x, false])]) {
+        if (picked.length >= s.connectors) break;
+        if (!strict && (picked.length || !moats.length)) break;
         const shape = bowtie(s, 0.5, sc);
         const fits = list.filter(([p, q, edge]) => keyFits(s, shape, p, q, edge, ka, kb, pieces, cellOf, connZone))
           .map(([, , { x, y, ang }]) => ({ x, y, ang, a: ka, b: kb, scale: sc }))
           .filter((c) => !clash(c) && (!strict || clearOfMoats(c)));
         if (!fits.length) continue;
         const reach = shape[2][0] + headR + 1;
-        const free = (c) => (t) => t.screws.every((sc) => Math.hypot(sc.x - c.x, sc.y - c.y) > reach);
-        ok = fits.filter((c) => [tileOf.get(ka), tileOf.get(kb)].every(free(c)));
+        const free = (c) => (t) => t.screws.every((x) => Math.hypot(x.x - c.x, x.y - c.y) > reach);
+        let ok = fits.filter((c) => [tileOf.get(ka), tileOf.get(kb)].every(free(c)));
         if (!ok.length) {
+          if (picked.length) continue;
           // only screws in the way: the seam keeps its key, the screw goes (the tiles must hold together)
           const c = fits[Math.floor(fits.length / 2)];
-          for (const t of [tileOf.get(ka), tileOf.get(kb)]) t.screws = t.screws.filter((sc) => Math.hypot(sc.x - c.x, sc.y - c.y) > reach);
+          for (const t of [tileOf.get(ka), tileOf.get(kb)]) t.screws = t.screws.filter((x) => Math.hypot(x.x - c.x, x.y - c.y) > reach);
           ok = [c];
         }
-        break;
+        if (!strict) fallback = true;
+        const u = [Math.cos(ok[0].ang), Math.sin(ok[0].ang)];
+        ok.sort((m, n) => (m.x * -u[1] + m.y * u[0]) - (n.x * -u[1] + n.y * u[0]));
+        const want = Math.min(s.connectors - picked.length, ok.length);
+        const used = new Set();
+        for (let c = 0; c < want; c++) {
+          // evenly spread along the seam; a spot next to a key already placed
+          // (on this seam or another) gives way to the nearest free one
+          const idx0 = Math.round(((c + 0.5) / want) * ok.length - 0.5);
+          const idx = ok.map((_, i) => i).sort((m, n) => Math.abs(m - idx0) - Math.abs(n - idx0))
+            .find((i) => !used.has(i) && !clash(ok[i]));
+          if (idx === undefined) break;
+          used.add(idx);
+          take(ok[idx]);
+          picked.push(ok[idx]);
+        }
       }
-      if (!ok.length) continue;
-      const u = [Math.cos(ok[0].ang), Math.sin(ok[0].ang)];
-      ok.sort((m, n) => (m.x * -u[1] + m.y * u[0]) - (n.x * -u[1] + n.y * u[0]));
-      const want = Math.min(s.connectors, ok.length);
-      const used = new Set();
-      for (let c = 0; c < want; c++) {
-        // evenly spread along the seam; a spot next to a key already placed
-        // (on this seam or another) gives way to the nearest free one
-        const idx0 = Math.round(((c + 0.5) / want) * ok.length - 0.5);
-        const idx = ok.map((_, i) => i).sort((m, n) => Math.abs(m - idx0) - Math.abs(n - idx0))
-          .find((i) => !used.has(i) && !clash(ok[i]));
-        if (idx === undefined) break;
-        used.add(idx);
-        take(ok[idx]);
-        connectors.push({ ...ok[idx], seam: order.get(k), idx });
+      if (fallback) console.warn(`seam ${k}: a connector sits under a click pin (no other spot)`);
+      // numbered along the seam
+      if (picked.length) {
+        const u = [Math.cos(picked[0].ang), Math.sin(picked[0].ang)];
+        picked.sort((m, n) => (m.x * -u[1] + m.y * u[0]) - (n.x * -u[1] + n.y * u[0]));
+        picked.forEach((c, idx) => connectors.push({ ...c, seam: order.get(k), idx }));
       }
     }
     // numbered seam by seam, along each seam, as before
