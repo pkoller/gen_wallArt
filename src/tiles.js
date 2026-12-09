@@ -530,10 +530,21 @@ export function planTiles(s, layout) {
 
 // Does a bow-tie (shape) fit across the shared edge of p and q, every corner
 // over a cell of tile ka or kb (and inside the cut line, if any)?
+// The piece whose cell holds a point does not change while tiles are merged,
+// so it is looked up once per edge and corner (this was most of the planning time).
+const hostCache = new WeakMap(); // edge -> Map("x,y" -> piece | null)
 function keyFits(s, shape, p, q, edge, ka, kb, pieces, cellOf, zone) {
+  let hosts = hostCache.get(edge);
+  if (!hosts) hostCache.set(edge, (hosts = new Map()));
   return place(shape, edge.x, edge.y, edge.ang).every(([cx, cy]) => {
-    const host = [p, q, ...pieces.filter((r) => Math.abs(r.x - cx) < r.R + s.gap && Math.abs(r.y - cy) < r.R + s.gap)]
-      .find((r) => pointInPolygon(cx, cy, cellOf.get(r)));
+    const at = cx.toFixed(4) + ',' + cy.toFixed(4);
+    let host = hosts.get(at);
+    if (host === undefined) {
+      host = [p, q].find((r) => pointInPolygon(cx, cy, cellOf.get(r)))
+        || pieces.find((r) => Math.abs(r.x - cx) < r.R + s.gap && Math.abs(r.y - cy) < r.R + s.gap && pointInPolygon(cx, cy, cellOf.get(r)))
+        || null;
+      hosts.set(at, host);
+    }
     return host && (host.tileKey === ka || host.tileKey === kb) && (!zone || pointInPolygon(cx, cy, zone));
   });
 }
@@ -1078,7 +1089,7 @@ export function tileSolid(W, s, plan, tile, section, holes = undefined, preview 
         for (const [px, py] of mp.pins) {
           const x = p.x + px, y = p.y + py;
           // 1 mm floor under the moat; over a connector pocket it stays above the pocket
-          const nearPocket = pocketShapes.some((poly) => pointInPolygon(x, y, poly) || edgeDistance(x, y, poly) < mr + 0.8);
+          const nearPocket = moatOverPocket(x, y, pocketShapes, mr);
           const md = Math.round(10 * Math.max(0.6, Math.min(4, nearPocket ? T - pocketDepth - 0.8 : T - 1))) / 10;
           moats.push(k(W.Manifold.cylinder(md + 1, mr, mr, 48).translate([x, y, T - md])));
           adds.push(k(pinFor(md).translate([x, y, T])));
@@ -1134,6 +1145,29 @@ export function connectorSolid(W, s, scale = 1) {
     const cs = k(new W.CrossSection([bowtie(s, POCKET_GROW - KEY_FIT, scale)], 'Positive'));
     return fromManifold(k(cs.extrude(h)));
   } finally { k.free(); }
+}
+
+// Is the moat of a click pin at (x, y) over (or too close to) one of these
+// pocket outlines? Then it has to be shallower and that pin is shorter.
+function moatOverPocket(x, y, pocketShapes, mr) {
+  return pocketShapes.some((poly) => pointInPolygon(x, y, poly) || edgeDistance(x, y, poly) < mr + 0.8);
+}
+
+// The click pins that would end up shorter than the others (moat over a
+// connector pocket): [{ tile, piece, x, y }]. Should be none (tests check it).
+export function clipsOverPockets(s, plan) {
+  if (!s.clickMount) return [];
+  const mr = mountDims(s).MOAT_R, out = [];
+  for (const t of plan.tiles) {
+    const shapes = t.pockets.map((c) => place(bowtie(s, POCKET_GROW, c.scale), c.x, c.y, c.ang));
+    for (const p of t.pieces) {
+      for (const [px, py] of mountPoint(s, p).pins) {
+        const x = p.x + px, y = p.y + py;
+        if (moatOverPocket(x, y, shapes, mr)) out.push({ tile: t.n, piece: p.n, x, y });
+      }
+    }
+  }
+  return out;
 }
 
 export function bowtieOutline(s, scale = 1) { return bowtie(s, 0, scale); }

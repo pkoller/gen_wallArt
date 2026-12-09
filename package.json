@@ -1,0 +1,16 @@
+{
+  "name": "gen-wallart",
+  "private": true,
+  "type": "module",
+  "description": "Parametric 3D-printed wall art generator (static site, no build step)",
+  "scripts": {
+    "test": "node --test",
+    "test:watch": "node --test --watch"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "three": "0.160.0"
+  }
+}

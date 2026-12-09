@@ -82,6 +82,28 @@ node serve.mjs
 
 Then open http://localhost:5173. Any static server works, e.g. `npx serve .`.
 
+## Tests
+
+The tests use Node's built-in test runner (`node:test`), no framework to learn.
+The site itself still needs no build step and no `npm install`; `three` is a
+dev dependency only so the tests can load the export code.
+
+```bash
+npm install     # once
+npm test        # all tests (a few seconds)
+npm run test:watch
+```
+
+- `test/designs.js`: the designs the tests run on (defaults + every built-in
+  preset without a shape picture; those need a browser canvas).
+- `test/tiles.test.js`: wall tiles and connectors (every piece on one tile, no
+  overlapping pockets, every clip the same length, ...).
+- `test/export.test.js`: build plates of the print kit.
+
+GitHub Actions runs `npm test` on every push to `main` and every pull request
+(`.github/workflows/test.yml`). When a bug turns up in a print, add a test
+that fails on it first, then fix it.
+
 ## Deploy to Cloudflare Pages
 
 The site is plain static files.
