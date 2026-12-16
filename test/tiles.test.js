@@ -59,5 +59,5 @@ test('click pin fingers bend little enough for PLA on a 3 mm tile', () => {
   const bend = d.PIN_R + d.BARB - d.SOCK_R;
   // 1.05 mm: neutral axis of a quarter sleeve (less the slots) to its far fibre
   const strain = (3 * bend * 1.05) / length ** 2;
-  assert.ok(strain < 0.036, `strain ${(100 * strain).toFixed(1)} %`);
+  assert.ok(strain < 0.02, `strain ${(100 * strain).toFixed(1)} %`);
 });
