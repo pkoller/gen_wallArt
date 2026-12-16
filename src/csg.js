@@ -18,9 +18,10 @@ export function mountDims(s) {
   // ring-shaped moat in the tile, so the fingers start deep inside the tile and
   // are long enough to bend: a short solid split pin could hardly bend at all,
   // clicked on very hard and broke.
-  // 7.5 mm across and 4 mm tall: the 6 mm pin (3.2 mm tall) still broke. Scaled
-  // up by 1.25, with the barb (0.25), the slots and the fit kept: thicker, wider
-  // fingers, and longer, so they bend as far with less strain at the root.
+  // 7.5 mm across: the 6 mm pin still broke.
+  // 5 mm tall with a 0.35 barb: at 4 mm and 0.45 PETG held, but PLA fingers broke
+  // off. The strain at a finger's root goes with barb / length squared; on a 3 mm
+  // tile it was about 8 %, more than PLA takes, and is now under half of that.
   // Fit 0.05 clicked best in test prints.
   // The downforce: the barb's tip has room in the groove (TIP_GAP), so it never
   // pushes sideways on the groove wall. Only the barb's lower 45 degree flank
@@ -31,7 +32,7 @@ export function mountDims(s) {
   // mostly sideways, and held the blade down too weakly, tests 6 to 8.)
   // PULL 0.2 clicked best in test 9 (0.1 / 0.2 / 0.3 printed).
   // s.pinBarb / s.pinPull: test prints only.
-  const PIN_R = 3.75, PIN_H = 4.0, BARB = s.pinBarb ?? 0.45, PULL = s.pinPull ?? 0.2, TIP_GAP = 0.1;
+  const PIN_R = 3.75, PIN_H = 5.0, BARB = s.pinBarb ?? 0.35, PULL = s.pinPull ?? 0.2, TIP_GAP = 0.1;
   const barbZ = PIN_H - 1.1;                     // widest point of the barb above the tile
   const sockR = PIN_R + c * 0.5, grooveR = PIN_R + BARB + TIP_GAP + c * 0.5;
   // the cone: from the barb's flank where it meets the bore (no overlap) up through
@@ -43,6 +44,7 @@ export function mountDims(s) {
     PIN_R, PIN_H, BARB, barbZ,
     SLOT: 1.0,                                 // two crossing slots: four fingers
     PIN_IN: 2.15,                              // the sleeve's inner radius (fingers 1.6 mm thick)
+    ROOT: 0.5,                                 // solid ring under the fingers, above the moat floor
     FILLET: 1.0,                               // round fillet around the pin root, on the moat floor
     FILLET_IN: 0.6,                            // round fillet in the bottom of the sleeve's bore
     MOAT_R: PIN_R + 1.0 + 0.5,                 // the moat around the pin, into the tile (room for the fillet)

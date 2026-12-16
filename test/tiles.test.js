@@ -1,7 +1,8 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { planTiles, overlappingConnectors, clipsOverPockets } from '../src/tiles.js';
-import { DESIGNS, layoutOf } from './designs.js';
+import { mountDims, socketTooShallow } from '../src/csg.js';
+import { DESIGNS, design, layoutOf } from './designs.js';
 
 const withTiles = DESIGNS.filter(([, s]) => s.tileThickness > 0);
 
@@ -39,3 +40,24 @@ for (const [name, s] of withTiles) {
     });
   });
 }
+
+// Presets only: the plain default design has some blades that are too low (the app warns)
+for (const [name, s] of withTiles.filter(([n, d]) => n !== 'Defaults' && d.clickMount)) {
+  test(`${name}: no click socket shows through a blade`, () => {
+    const layout = layoutOf(s);
+    planTiles(s, layout); // the keyhole may push pins sideways
+    assert.deepEqual(layout.pieces.filter((p) => socketTooShallow(s, p)).map((p) => p.n), []);
+  });
+}
+
+// 2026-12-16: PLA fingers broke off at the root. Strain of a finger bent in by
+// the barb, as a beam: 3 * bend * distance to the neutral axis / length squared.
+test('click pin fingers bend little enough for PLA on a 3 mm tile', () => {
+  const s = design({ tileThickness: 3 });
+  const d = mountDims(s);
+  const length = d.barbZ + (s.tileThickness - 1) - d.ROOT;
+  const bend = d.PIN_R + d.BARB - d.SOCK_R;
+  // 1.05 mm: neutral axis of a quarter sleeve (less the slots) to its far fibre
+  const strain = (3 * bend * 1.05) / length ** 2;
+  assert.ok(strain < 0.036, `strain ${(100 * strain).toFixed(1)} %`);
+});

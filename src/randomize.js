@@ -115,12 +115,13 @@ export function randomLook(S, palettes) {
 // than 20 mm has its blade leave the socket almost at once (strongly hollow
 // sides with a strong lean): then the sides get only a little hollow, the lean
 // less and the blades a bit taller, in one step. Checked again after each
-// change (at most three layouts). Returns the changed values.
+// change (at most six layouts; a socket that shows through the side can need
+// more than the cover on top says, so each step adds at least 2 mm). Returns the changed values.
 export function fitSockets(S) {
   const s = { ...S };
   const need = mountDims(s).SOCK_D + 0.8 + 0.2; // what socketTooShallow wants, plus a little
   const zb = baseThickness(s);
-  for (let k = 0; k < 3; k++) {
+  for (let k = 0; k < 6; k++) {
     const thin = buildLayout(s, null).pieces.filter((p) => socketTooShallow(s, p));
     if (!thin.length) break;
     let raise = 0;
@@ -130,6 +131,7 @@ export function fitSockets(S) {
       const frac = (top - zb) / p.h; // cover per mm of height (over the thinnest socket)
       raise = Math.max(raise, frac > 0.02 ? (need - zb) / frac - p.h : Infinity);
     }
+    raise = Math.max(2, raise);
     if (raise <= 20) {
       s.minHeight += Math.ceil(raise); s.maxHeight += Math.ceil(raise);
     } else {

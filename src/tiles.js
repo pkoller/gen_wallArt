@@ -1065,7 +1065,7 @@ export function tileSolid(W, s, plan, tile, section, holes = undefined, preview 
       // It stands in a moat in the tile, so the fingers start deep down and are
       // long enough to bend without breaking. Round fillets where the sleeve meets
       // the moat floor, outside and inside: a sharp corner there is where it broke.
-      const { PIN_R: r, BARB: b, barbZ: zb, PIN_H: h, PIN_IN: ri, MOAT_R: mr, FILLET: rf0, FILLET_IN: rfi } = d;
+      const { PIN_R: r, BARB: b, barbZ: zb, PIN_H: h, PIN_IN: ri, MOAT_R: mr, FILLET: rf0, FILLET_IN: rfi, ROOT } = d;
       const pocketDepth = Math.min(2, T / 2);
       const pocketShapes = tile.pockets.map((c) => place(bowtie(s, POCKET_GROW, c.scale), c.x, c.y, c.ang));
       const pins = new Map(); // moat depth -> pin solid
@@ -1081,7 +1081,7 @@ export function tileSolid(W, s, plan, tile, section, holes = undefined, preview 
         // outside: from the moat floor at r + rf up to the sleeve at z0 + rf (concave)
         const profile = k(new W.CrossSection([[[0, z0 - 0.3], [r + rf, z0 - 0.3], [r + rf, z0], ...arc(r + rf, z0 + rf, rf, -Math.PI / 2, -Math.PI).slice(1, -1), [r, z0 + rf], [r, zb - b], [r + b, zb], [r - 0.3, h], [0, h]]]));
         let pin = k(profile.revolve(64));
-        const fz = z0 + 0.8; // the fingers start here (solid ring below)
+        const fz = z0 + ROOT; // the fingers start here (solid ring below)
         // the bore, with its bottom edge rounded: a fillet in the inside corner
         const bore = k(new W.CrossSection([[[0, fz], ...arc(ri - rfi, fz + rfi, rfi, -Math.PI / 2, 0), [ri, h + 1], [0, h + 1]]]));
         pin = k(pin.subtract(k(bore.revolve(48))));
