@@ -19,10 +19,11 @@ export function mountDims(s) {
   // are long enough to bend: a short solid split pin could hardly bend at all,
   // clicked on very hard and broke.
   // 7.5 mm across: the 6 mm pin still broke.
-  // 5 mm tall with a 0.15 barb: at 4 mm and 0.45 PETG held, but PLA fingers broke
+  // 5 mm tall with a 0.25 barb: at 4 mm and 0.45 PETG held, but PLA fingers broke
   // off. The strain at a finger's root goes with barb / length squared; on a 3 mm
-  // tile it was about 8 %, more than PLA takes, and is now under 1.5 %. At 5 mm a
-  // 0.30 barb could not be pulled off again, and 0.15 still holds very firmly
+  // tile it was about 8 %, more than PLA takes, and is now about 2.4 %. At 5 mm a
+  // 0.30 barb could not be pulled off again; 0.15 held firmly when new, but the
+  // barb wears with every click and it was too loose after a few
   // (tests 10 and 12: 0.15 to 0.40 printed).
   // Fit 0.05 clicked best in test prints.
   // The downforce: the barb's tip has room in the groove (TIP_GAP), so it never
@@ -34,7 +35,7 @@ export function mountDims(s) {
   // mostly sideways, and held the blade down too weakly, tests 6 to 8.)
   // PULL 0.2 clicked best in test 9 (0.1 / 0.2 / 0.3 printed).
   // s.pinBarb / s.pinPull: test prints only.
-  const PIN_R = 3.75, PIN_H = 5.0, BARB = s.pinBarb ?? 0.15, PULL = s.pinPull ?? 0.2, TIP_GAP = 0.1;
+  const PIN_R = 3.75, PIN_H = 5.0, BARB = s.pinBarb ?? 0.25, PULL = s.pinPull ?? 0.2, TIP_GAP = 0.1;
   const barbZ = PIN_H - 1.1;                     // widest point of the barb above the tile
   const sockR = PIN_R + c * 0.5, grooveR = PIN_R + BARB + TIP_GAP + c * 0.5;
   // the cone: from the barb's flank where it meets the bore (no overlap) up through
