@@ -147,7 +147,8 @@ function placeKeyhole(s, tiles, connectors, cut) {
       if (Math.abs(dy) >= need) continue;
       const dx = Math.sqrt(need * need - dy * dy) - Math.abs(ox - cx);
       const dir = ox >= cx ? 1 : -1;
-      moves.set(p, Math.max(moves.get(p) || 0, dx) * dir);
+      // the pin and the key pin of one piece move together: by the bigger of the two
+      moves.set(p, Math.max(Math.abs(moves.get(p) || 0), dx) * dir);
     }
     let ok = true;
     for (const [p, mx] of moves) if (!pinOK(p, [mx, 0], obstacles)) { ok = false; break; }

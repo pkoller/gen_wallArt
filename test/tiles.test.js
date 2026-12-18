@@ -1,7 +1,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { planTiles, overlappingConnectors, clipsOverPockets } from '../src/tiles.js';
-import { mountDims, socketTooShallow } from '../src/csg.js';
+import { planTiles, overlappingConnectors, clipsOverPockets, KEYHOLE } from '../src/tiles.js';
+import { mountDims, mountObstacles, socketTooShallow } from '../src/csg.js';
 import { DESIGNS, design, layoutOf } from './designs.js';
 
 const withTiles = DESIGNS.filter(([, s]) => s.tileThickness > 0);
@@ -31,6 +31,17 @@ for (const [name, s] of withTiles) {
     test('every clip is the same length (no moat over a connector pocket)', () => {
       const bad = clipsOverPockets(s, plan).map((c) => `piece ${c.piece} on tile ${c.tile}`);
       assert.deepEqual(bad, []);
+    });
+
+    // 2026-12-18: a pin moved aside for the keyhole was moved too little, and the
+    // keyhole cut into it (Monochrome flower, piece 25)
+    test('the keyhole stays clear of every click pin', () => {
+      const kh = plan.keyhole;
+      if (!kh || !s.clickMount) return;
+      for (const p of layout.pieces) for (const [x, y, r] of mountObstacles(s, p)) {
+        const d = Math.hypot(x - kh.x, y - Math.max(kh.y, Math.min(kh.y + KEYHOLE.LEN, y)));
+        assert.ok(d > KEYHOLE.HEAD_R + r, `piece ${p.n}`);
+      }
     });
 
     test('the same design gives the same tiles', () => {
