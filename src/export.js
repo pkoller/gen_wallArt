@@ -4,7 +4,7 @@ import { colourLabel, filamentFor } from './filaments.js';
 import { shapeOutline, bladeFootprint, pieceBase, ringPoint } from './layout.js';
 import { baseOutline, baseThickness } from './shapes.js';
 import { pieceSolid, mountPoint, numberPlacement } from './csg.js';
-import { tileSolid, connectorSolid, bowtieOutline, keyholeSVG } from './tiles.js';
+import { tileSolid, connectorSolid, bowtieOutline, keyholeSVG, pinLengths, lockingPin } from './tiles.js';
 import { boardTemplate } from './template.js';
 import { triangulate, ccw } from './shapes.js';
 
@@ -349,6 +349,20 @@ ${tiles ? tilesSVG(s, tiles) : ''}
 </svg>`;
 }
 
+// README, mounting step 2: how the tiles go together
+function joinSteps(plan) {
+  if (plan.tiles.length < 2) return ['2. (Only one tile: nothing to join.)'];
+  const tabs = (plan.tabs || []).length, keys = plan.connectors.length, pins = pinLengths(plan);
+  const key = 'press a bow-tie connector into each pair of half pockets on the back where two tiles meet';
+  if (!tabs) return [keys ? `2. ${key[0].toUpperCase() + key.slice(1)}.` : '2. Put the tiles side by side (they have no connectors).'];
+  return [
+    `2. Join the tiles one after the other on a flat table: press each tab straight down into its opening until it clicks, then press along the whole seam until both tiles are level. When all are joined, push a locking pin into the slot of each of the ${tabs} tabs, thin edge first.`
+      + (pins.length > 1 ? ` The pins come in ${pins.length} lengths (${pins.map((p) => `${p.count} x ${p.length} mm`).join(', ')}): take the longest one that goes into the slot.` : '')
+      + (keys ? ` Seams with no room for a tab have pockets on the back instead: ${key.replace(' where two tiles meet', '')} there.` : ''),
+    '   To take two tiles apart again, pull the locking pins out first.',
+  ];
+}
+
 function tilesSVG(s, { plan, polygons }) {
   const W = s.width, H = s.height;
   const P = (pt) => { const [x, y] = Array.isArray(pt) ? pt : [pt.x, pt.y]; return `${f3(x + W / 2)},${f3(H / 2 - y)}`; };
@@ -483,7 +497,7 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
   }
 
   const piecePlates = plateNo;
-  let tileCount = 0, connectorCount = 0;
+  let tileCount = 0, connectorCount = 0, pinCount = 0;
   if (W && tiles) {
     const { plan, sections } = tiles;
     for (let i = 0; i < plan.tiles.length; i++) {
@@ -501,6 +515,35 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
       zip.file(tileName + '.3mf', await make3MFBlob(model3MF(`Wall tile ${t.n}`, s.tileColor, tileObjects)));
       collect(s.tileColor, tileName, tileObjects, 'back');
       tileCount++;
+    }
+    const pins = pinLengths(plan);
+    if (pins.length) {
+      // the locking pins for the tabs, all on one build plate if they fit: a block
+      // of rows per length, a few spares each (they are small)
+      onProgress('Locking pins');
+      let objects = [], y = MARGIN, n = 0;
+      const flush = async () => {
+        if (!objects.length) return;
+        const name = `buildplate_${pad(++plateNo)}_locking_pins_${colourName(s.tileColor)}`;
+        zip.file(name + '.3mf', await make3MFBlob(model3MF('Locking pins', s.tileColor, objects)));
+        collect(s.tileColor, name, objects, 'back');
+        objects = []; y = MARGIN;
+      };
+      for (const { length, count } of pins) {
+        const mesh = lockingPin(W, s, length), stepX = length + 5, stepY = s.tileThickness + 5;
+        const total = count + Math.max(2, Math.ceil(count / 10));
+        const cols = Math.min(12, Math.floor((s.plateSize - 2 * MARGIN) / stepX));
+        for (let k = 0; k < total; k++) {
+          if (k % cols === 0) {
+            if (k) y += stepY;
+            if (y + stepY > s.plateSize - MARGIN) await flush();
+          }
+          objects.push({ name: `Locking pin ${++n} (${length} mm)`, mesh, x: MARGIN + stepX / 2 + (k % cols) * stepX, y: y + stepY / 2 });
+        }
+        y += stepY + 4;
+        pinCount += total;
+      }
+      await flush();
     }
     if (plan.connectors.length) {
       onProgress('Connectors');
@@ -568,7 +611,7 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
   for (const r of renders) zip.file(r.name, r.blob);
   const est = estimate(s, layout, tiles ? tiles.sections : null, tiles ? tiles.holes : null);
   const mat = (MATERIALS[s.material] || MATERIALS.pla).name;
-  // one line per filament: the blade colours, then the back plate (tiles and connectors)
+  // one line per filament: the blade colours, then the back plate (tiles, locking pins, connectors)
   const range = (a, b) => (a === b ? `build plate ${a}` : `build plates ${a}-${b}`);
   const parts = [];
   for (let c = 0; c < Math.max(1, s.colorCount); c++) {
@@ -579,8 +622,8 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
     parts.push(`  ${n} blades: ${colourLabel(s.palette[c])}, ${g.toFixed(0)} g, ${range(idx[0], idx.at(-1))}`);
   }
   if (tileCount) {
-    const n = tileCount + connectorCount;
-    const what = connectorCount ? `${tileCount} tiles + ${connectorCount} connectors` : `${tileCount} tiles`;
+    const n = tileCount + pinCount + connectorCount;
+    const what = [`${tileCount} tiles`, pinCount && `${pinCount} locking pins`, connectorCount && `${connectorCount} bow-tie connectors`].filter(Boolean).join(' + ');
     parts.push(`  ${n} back plate parts (${what}): ${colourLabel(s.tileColor)}, ${est.tileGrams.toFixed(0)} g, ${range(piecePlates + 1, plateNo)}`);
   }
   // warnings first, right at the top of the README: pieces without a back number
@@ -623,7 +666,7 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
     const screwText = `screw each tile to the wall through its countersunk holes (${s.screwDiameter} mm countersunk screws; red circles on the map)`;
     lines.push('', 'Mounting',
       '1. Lay the tiles out face down as on assembly_map.svg (T1 is top left; the tile number is on its back).',
-      '2. Press a bow-tie connector into each pair of half pockets on the back where two tiles meet.',
+      ...joinSteps(tiles.plan),
       kh
         ? `3. Hang the panel on one nail: the green cross on the map (keyhole on the back of tile T${kh.tile}, ${where}); put the nail head through the round opening and let the panel drop onto it.${screws ? ` Or, for a heavy panel, ${screwText}.` : ''}`
         : screws ? `3. ${screwText[0].toUpperCase() + screwText.slice(1)}.` : '3. Fix the tiles to the wall or board (the design has no screw holes and no keyhole).',

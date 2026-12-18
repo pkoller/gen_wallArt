@@ -81,7 +81,7 @@ export const DEFAULTS = {
   screws: 2,
   screwDiameter: 4,
   clickMount: true,
-  connectors: 2,         // bow-tie keys per tile seam
+  connectors: 2,         // click-in tabs per tile seam (one more on long seams)
   keyhole: true,        // a keyhole slot in the top-centre tile to hang the panel on one nail
   lightweight: true,    // windows through the tiles under the pieces
   rimWidth: 3,          // mm of tile kept around each window

@@ -170,7 +170,7 @@ const SECTIONS = [
     { k: 'screwDiameter', t: 'select', label: 'Screw size', options: [[3, '3 mm'], [3.5, '3.5 mm'], [4, '4 mm'], [5, '5 mm']], num: true, show: () => S.mount && S.screws > 0 },
     { k: 'clickMount', t: 'check', label: 'Click pins', show: () => S.mount },
     { k: 'keyhole', t: 'check', label: 'Keyhole for a nail (top centre)', show: () => S.mount },
-    { k: 'connectors', t: 'select', label: 'Tile connectors', options: [[0, 'None'], [1, '1 per seam'], [2, '2 per seam'], [3, '3 per seam']], num: true, show: () => S.mount },
+    { k: 'connectors', t: 'select', label: 'Click-in tabs between tiles', options: [[0, 'None'], [1, '1 per seam'], [2, '2 per seam'], [3, '3 per seam']], num: true, show: () => S.mount },
     { k: 'fitClearance', t: 'range', label: 'Fit clearance (mm)', min: 0, max: 0.5, step: 0.05, show: () => S.mount && S.clickMount },
   ]],
   ['Scale figure (preview)', [
@@ -795,7 +795,7 @@ function geometryFrom(m, dz = 0) {
   return g;
 }
 
-// Tile detail (screw countersinks, pockets, numbers; pins as plain cubes).
+// Tile detail (screw countersinks, pockets, numbers; pins and tabs as plain boxes).
 // It is heavier, so it is built tile by tile once editing has paused.
 let detailTimer = null;
 function scheduleTileDetail() {
@@ -809,7 +809,7 @@ async function buildTileDetail() {
     await new Promise((r) => setTimeout(r, 0));
     if (tiles !== job || !tileMeshes[i]) return; // the design changed meanwhile
     try {
-      const { mesh } = tileSolid(Wasm, S, job.plan, job.plan.tiles[i], job.sections[i], job.holes[i], !S.fullDetail); // pins as cubes unless the full geometry is asked for
+      const { mesh } = tileSolid(Wasm, S, job.plan, job.plan.tiles[i], job.sections[i], job.holes[i], !S.fullDetail); // pins and tabs as boxes unless the full geometry is asked for
       const g = geometryFrom(mesh, -S.tileThickness);
       tileMeshes[i].geometry.dispose();
       tileMeshes[i].geometry = g;
@@ -1513,7 +1513,7 @@ function regenerate() {
     <div><b>${plates.length}</b> plates</div>
     <div><b>${fmtGrams(est.grams)}</b> ${(MATERIALS[S.material] || MATERIALS.pla).name} · ${est.metres.toFixed(0)} m</div>
     <div class="swatches">${counts.map((n, c) => `<span title="${filamentFor(S.palette[c]) ? filamentFor(S.palette[c]).name + ': ' : ''}${n} pieces, ${fmtGrams(est.perColor[c] || 0)}"><i style="background:${swatchBg(S.palette[c])}"></i>${n} · ${fmtGrams(est.perColor[c] || 0)}</span>`).join('')}${est.tileGrams ? `<span title="wall tiles${filamentFor(S.tileColor) ? ': ' + filamentFor(S.tileColor).name : ''}"><i style="background:${swatchBg(S.tileColor)}"></i>tiles · ${fmtGrams(est.tileGrams)}</span>` : ''}</div>
-    ${tiles ? `<div><b>${tiles.plan.tiles.length}</b> wall tiles · ${tiles.plan.tiles.reduce((a, t) => a + t.screws.length, 0)} screws · ${tiles.plan.connectors.length} connectors${tiles.plan.keyhole ? ' · keyhole' : ''}</div>` : ''}
+    ${tiles ? `<div><b>${tiles.plan.tiles.length}</b> wall tiles · ${tiles.plan.tiles.reduce((a, t) => a + t.screws.length, 0)} screws · ${tiles.plan.tabs.length} tabs${tiles.plan.connectors.length ? ` · ${tiles.plan.connectors.length} connectors` : ''}${tiles.plan.keyhole ? ' · keyhole' : ''}</div>` : ''}
     ${layout.trimmed || layout.dropped ? `<div>${layout.trimmed} edge pieces trimmed${layout.dropped ? `, ${layout.dropped} slivers left out` : ''}</div>` : ''}
     ${layout.cutLimited ? `<div>${layout.cutLimited} edge blades lean or twist less to stay inside the edge cut</div>` : ''}
     ${layout.smooth ? `<div>Smooth tops${layout.snapped ? `: ${layout.snapped} tips snapped to their neighbours` : ''}</div>` : ''}

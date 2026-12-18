@@ -11,6 +11,7 @@
     "node": ">=20"
   },
   "devDependencies": {
+    "manifold-3d": "2.5.1",
     "three": "0.160.0"
   }
 }

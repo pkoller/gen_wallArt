@@ -52,8 +52,9 @@ no server, no account, everything runs client-side.
   from behind, top of the number = wall up) and the click socket cut in.
 - `src/tiles.js`: the backing is split into tiles that fit the build plate. Each tile
   follows the outline of its grid cells, has 0/1/2/4 countersunk screw holes (hidden
-  under the pieces), a barbed split pin + key pin under every piece, bow-tie pockets on
-  the back where tiles meet, and its number on the back. Bow-tie keys print on their own plate.
+  under the pieces), a barbed split pin + key pin under every piece, click-in
+  tabs to its neighbours (`src/joints.js`), and its number on the back. Locking pins for the
+  tabs print on their own plate; bow-tie keys only where a seam has no room for a tab.
 - Click fit: pin r 2.4 mm, 3.2 mm tall, 0.35 mm barb; socket = pin + fit clearance
   (default 0.2 mm) with an undercut groove. Thin pieces get a small boss behind the socket.
 - Not yet verified on a printer: print one tile + a few pieces first and tune "Fit clearance".

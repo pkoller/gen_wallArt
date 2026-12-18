@@ -1,13 +1,14 @@
 // Modular wall tiles: the backing is split into tiles that fit the build plate.
 // Each tile follows the outline of the grid cells it carries, has countersunk
-// screw holes, a click pin under every piece, and bow-tie pockets on the back
-// that join it to its neighbours with printed bow-tie keys.
+// screw holes and a click pin under every piece. The tiles click into each other
+// with tabs (src/joints.js). Bow-tie keys in pockets on the back are the fallback,
+// for seams with no room for a tab (very small pieces) and bridges to islands.
 import { mountDims, mountPoint, mountObstacles, socketTooShallow, textSection, textWidth, scope, fromManifold } from './csg.js';
 import { pointInPolygon, insetConvex, edgeDistance, polygonArea, ccw } from './shapes.js';
 import { pieceBase } from './layout.js';
+import { SEAM, planTabs, previewTabs, tabKeepOut, jointOutline, joinTile, tabsClash, tileGroups, pinLengths, pinManifold, tabBoxes } from './joints.js';
 
 const MARGIN = 6;     // mm from the plate edge
-const SEAM = 0.15;    // gap on each side of a tile seam
 // Bow-tie fit: pockets are 0.15 mm larger than the bow-tie outline, keys are
 // KEY_FIT smaller than the pockets on each side. 0.05 mm snaps in firmly
 // (tested on 25 mm pieces; 0.1 mm and more wobble and fall out).
@@ -529,7 +530,7 @@ export function planTiles(s, layout) {
     tileOf.get(b.joint.a).pockets.push(b.joint);
     tileOf.get(b.joint.b).pockets.push(b.joint);
   }
-  connectors.forEach((c, i) => { c.n = i + 1; });
+  connectors.forEach((c, i) => { c.n = i + 1; c.ta = tileOf.get(c.a).n; c.tb = tileOf.get(c.b).n; }); // ta, tb: the two tiles' numbers
   // check: no two pockets overlap (they would not click in)
   for (const [m, n] of overlappingConnectors(s, connectors)) console.warn(`connectors ${m.n} and ${n.n} overlap`);
   for (const p of pieces) delete p.tileKey;
@@ -735,8 +736,37 @@ function bridgeIslands(s, pieces, pairs, cellOf) {
   return out;
 }
 
-// Flat tile outlines (CrossSection), one per tile. Caller frees them.
+// Flat tile outlines (CrossSection), one per tile, with the click-in tabs as plain
+// boxes (tileSolid makes the exact shape). Caller frees them. Also finds the tabs:
+// plan.tabs, and leaves plan.connectors (bow-ties) only where they are needed.
 export function tileSections(W, s, plan) {
+  const sections = plainSections(W, s, plan);
+  planTabs(W, s, plan, sections, s.plateSize - 2 * MARGIN);
+  if (!plan.outlines) return sections;
+  keepBowties(s, plan);
+  return previewTabs(W, plan, sections);
+}
+
+// Bow-ties stay on a seam without a tab, if it is long or holds parts of the panel
+// together that nothing else joins.
+function keepBowties(s, plan) {
+  const planned = plan.connectors, seamOf = (c) => plan.seams.find((q) => (q.a === c.ta && q.b === c.tb) || (q.a === c.tb && q.b === c.ta));
+  const free = planned.filter((c) => {
+    const pocket = place(bowtie(s, POCKET_GROW + KEY_WALL, c.scale), c.x, c.y, c.ang);
+    return !plan.tabs.some((t) => Math.hypot(t.x - c.x, t.y - c.y) < 60 && tabsClash(t, pocket));
+  });
+  plan.connectors = free.filter((c) => { const q = seamOf(c); return q && !q.tabs && q.length > 35; });
+  for (const c of free) {
+    if (plan.connectors.includes(c)) continue;
+    const group = tileGroups(plan).find((g) => g.includes(c.ta));
+    if (!group.includes(c.tb)) plan.connectors.push(...free.filter((d) => !plan.connectors.includes(d) && ((d.ta === c.ta && d.tb === c.tb) || (d.ta === c.tb && d.tb === c.ta))));
+  }
+  plan.connectors = planned.filter((c) => plan.connectors.includes(c));
+  plan.connectors.forEach((c, i) => { c.n = i + 1; });
+  for (const t of plan.tiles) t.pockets = t.pockets.filter((c) => plan.connectors.includes(c));
+}
+
+function plainSections(W, s, plan) {
   const frame = Math.max(0, s.frameSize || 0);
   const limit = s.plateSize - 2 * MARGIN; // a tile must fit on the build plate
   const bases = plan.tiles.map((t) => {
@@ -842,7 +872,7 @@ export function tileSections(W, s, plan) {
       }
     } finally { k.free(); }
   }
-  const out = bases.map((cs) => cs.offset(-(SEAM + 0.02), 'Miter', 2));
+  const out = bases.map((cs) => cs.offset(-SEAM, 'Miter', 2));
   if (frame > 0) {
     // a frame bit that ended up hanging on its tile by a thread (lost at the
     // seam offset) goes to a neighbour it shares an edge with
@@ -855,22 +885,22 @@ export function tileSections(W, s, plan) {
           if (parts.length < 2) return;
           parts.sort((a, b) => b.area() - a.area());
           for (const bit of parts.slice(1)) {
-            const grown = k(bit.offset(SEAM + 0.02 + 0.6, 'Miter', 2));
+            const grown = k(bit.offset(SEAM + 0.6, 'Miter', 2));
             // the bit as it was before the seam offset moves over (outlines kept
             // in step), to a neighbour that still fits on the build plate; with
             // none, the loose bit is left off
-            const nb = k(bases[i].intersect(k(bit.offset(SEAM + 0.05, 'Miter', 2))));
+            const nb = k(bases[i].intersect(k(bit.offset(SEAM + 0.03, 'Miter', 2))));
             // (and where it really joins on: that tile stays one piece)
             const j = out.findIndex((o, n) => n !== i && k(o.intersect(grown)).area() > 3 && (() => {
               const both = k(bases[n].add(nb)), b = both.bounds();
               if (b.max[0] - b.min[0] > limit + 0.5 || b.max[1] - b.min[1] > limit + 0.5) return false;
-              const whole = (c) => k(c.offset(-(SEAM + 0.02), 'Miter', 2)).decompose().map((p) => k(p)).filter((p) => p.area() > 0.5).length;
+              const whole = (c) => k(c.offset(-SEAM, 'Miter', 2)).decompose().map((p) => k(p)).filter((p) => p.area() > 0.5).length;
               return whole(both) <= whole(bases[n]);
             })());
             if (j >= 0) {
               const bj = bases[j].add(nb);
               bases[j].delete(); bases[j] = bj;
-              out[j].delete(); out[j] = bj.offset(-(SEAM + 0.02), 'Miter', 2);
+              out[j].delete(); out[j] = bj.offset(-SEAM, 'Miter', 2);
             }
             const bi = bases[i].subtract(nb);
             bases[i].delete(); bases[i] = bi;
@@ -1028,6 +1058,8 @@ export function tileHoles(W, s, plan, tile, section) {
       const m = 1.2;
       keepOut.push(k(W.CrossSection.square([at.w + 2 * m, at.h + 2 * m], true).translate([at.x, at.y])));
     }
+    const tabs = tabKeepOut(plan, plan.tiles.indexOf(tile));
+    if (tabs.length) keepOut.push(k(new W.CrossSection(tabs, 'NonZero')));
     const kh = plan.keyhole;
     if (kh && kh.tile === tile.n) keepOut.push(k(new W.CrossSection([stadium(kh.x, kh.y, kh.y + KEYHOLE.LEN, KEYHOLE.HEAD_R + rim)], 'Positive')));
     for (const ko of keepOut) holes = k(holes.subtract(ko));
@@ -1046,12 +1078,16 @@ export function tileSolid(W, s, plan, tile, section, holes = undefined, preview 
   try {
     const d = mountDims(s);
     const T = s.tileThickness;
-    let man = k(section.extrude(T));
+    // the real tab joint only in the full tile; the preview has plain boxes
+    const i = plan.tiles.indexOf(tile), joint = !preview && plan.outlines;
+    let man = k((joint ? k(jointOutline(W, plan, i)) : section).extrude(T));
     const win = holes === undefined ? tileHoles(W, s, plan, tile, section) : holes;
     if (win) {
       man = k(man.subtract(k(k(win.extrude(T + 2)).translate([0, 0, -1]))));
       if (holes === undefined) win.delete();
     }
+    // before the pins go on: they never touch a seam, and the bare plate is quick to cut
+    if (joint) man = joinTile(W, k, s, plan, i, man);
     const adds = [];
     if (s.clickMount && preview) {
       const pin = k(W.Manifold.cube([2 * d.PIN_R, 2 * d.PIN_R, d.PIN_H], true).translate([0, 0, T + d.PIN_H / 2]));
@@ -1194,3 +1230,9 @@ export function keyholeSVG(kh, X, Y) {
     `<text x="${r(nx + 8)}" y="${r(ny - 2)}" font-size="5" fill="#2e7d32" font-family="Arial, sans-serif">nail</text>`;
 }
 export const TILE_MARGIN = MARGIN;
+export { pinLengths, tabBoxes, tileGroups };
+// One locking pin, lying flat as it prints
+export function lockingPin(W, s, length) {
+  const m = pinManifold(W, s, length);
+  try { return fromManifold(m); } finally { m.delete(); }
+}

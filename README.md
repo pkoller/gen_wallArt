@@ -54,8 +54,9 @@ Everything runs client-side. There is no server, account or build step.
   - one 3MF per colour plate (Bambu Studio), every piece numbered and
     with its number recessed into the back
   - modular wall tiles sized to the build plate, with countersunk screw holes,
-    click pins (a barbed sleeve with four springy fingers, standing in a moat in the tile; two per piece from 50 mm up, plus key pin) and bow-tie connectors between tiles
-    (two per seam where there is room; two pockets never overlap, also where three tiles meet); a keyhole in the top-centre tile, right above the centre of
+    click pins (a barbed sleeve with four springy fingers, standing in a moat in the tile; two per piece from 50 mm up, plus key pin);
+    the tiles click into each other with springy tabs, a fine ridge along the whole seam and flat locking pins
+    (two tabs per seam, three on long ones; bow-tie connectors only where there is no room for a tab); a keyhole in the top-centre tile, right above the centre of
     mass, to hang the panel on one nail
   - plate maps, a 1:1 assembly map, and a README with mounting steps
   - optional 1:1 wooden-board cutting template (full size and A4 pages)
@@ -90,14 +91,16 @@ dev dependency only so the tests can load the export code.
 
 ```bash
 npm install     # once
-npm test        # all tests (a few seconds)
+npm test        # all tests (about a minute)
 npm run test:watch
 ```
 
 - `test/designs.js`: the designs the tests run on (defaults + every built-in
   preset without a shape picture; those need a browser canvas).
-- `test/tiles.test.js`: wall tiles and connectors (every piece on one tile, no
+- `test/tiles.test.js`: wall tiles and bow-tie connectors (every piece on one tile, no
   overlapping pockets, every clip the same length, ...).
+- `test/joints.test.js`: the click-in tabs on the real solids (no overlap, the spring
+  passes, the nose and the locking pin hold, the panel is one piece).
 - `test/export.test.js`: build plates of the print kit.
 
 GitHub Actions runs `npm test` on every push to `main` and every pull request
@@ -285,7 +288,8 @@ privacy notice (Datenschutzerklärung) and, if it is commercial, an imprint.
 | `src/fields.js`, `src/noise.js` | Height / lean / colour patterns, seeded noise |
 | `src/shapes.js`, `src/geometry.js` | Blade and base outlines, piece meshes |
 | `src/csg.js` | Solid modelling (manifold-3d): back numbers, click sockets |
-| `src/tiles.js` | Wall tiles, screw holes, pins, connectors, keyhole hanger |
+| `src/tiles.js` | Wall tiles, screw holes, pins, bow-tie connectors, keyhole hanger |
+| `src/joints.js` | Click-in tabs, ridge and locking pins between the tiles |
 | `src/export.js` | Plate packing, 3MF writer, maps, filament estimate, print kit |
 | `src/board.js`, `src/template.js` | Wooden board preview and its cutting template |
 | `src/human.js` | Scale figure |
