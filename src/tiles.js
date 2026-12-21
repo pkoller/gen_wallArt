@@ -3,9 +3,10 @@
 // screw holes and a click pin under every piece. The tiles click into each other
 // with tabs (src/joints.js). Bow-tie keys in pockets on the back are the fallback,
 // for seams with no room for a tab (very small pieces) and bridges to islands.
-import { mountDims, mountPoint, mountObstacles, socketTooShallow, textSection, textWidth, scope, fromManifold } from './csg.js';
+import { mountDims, mountPoint, mountObstacles, socketTooShallow, clickPin, textSection, textWidth, scope, fromManifold } from './csg.js';
 import { pointInPolygon, insetConvex, edgeDistance, polygonArea, ccw } from './shapes.js';
 import { pieceBase } from './layout.js';
+import { lightOn, planLight, lightHoles, lightHoleCuts } from './lightframe.js';
 import { SEAM, planTabs, previewTabs, tabKeepOut, jointOutline, joinTile, tabsClash, tileGroups, pinLengths, pinManifold, tabBoxes } from './joints.js';
 
 const MARGIN = 6;     // mm from the plate edge
@@ -252,6 +253,8 @@ function screwSpot(s, p, d, headR) {
 
 // Works out tiles, screws and connectors without any solid modelling.
 export function planTiles(s, layout) {
+  // on a light frame the frame hangs on the wall: no holes for that in the tiles
+  if (lightOn(s)) s = { ...s, screws: 0, keyhole: false };
   const pieces = layout.pieces;
   if (!pieces.length) return { tiles: [], connectors: [] };
   for (const p of pieces) delete p.pinShift; // set again by placeKeyhole
@@ -742,9 +745,13 @@ function bridgeIslands(s, pieces, pairs, cellOf) {
 export function tileSections(W, s, plan) {
   const sections = plainSections(W, s, plan);
   planTabs(W, s, plan, sections, s.plateSize - 2 * MARGIN);
-  if (!plan.outlines) return sections;
-  keepBowties(s, plan);
-  return previewTabs(W, plan, sections);
+  let out = sections;
+  if (plan.outlines) {
+    keepBowties(s, plan);
+    out = previewTabs(W, plan, sections);
+  }
+  planLight(W, s, plan, out);
+  return out;
 }
 
 // Bow-ties stay on a seam without a tab, if it is long or holds parts of the panel
@@ -940,6 +947,7 @@ function tileLabel(s, plan, tile, p, polys) {
   const avoid = []; // [x, y, clearance]
   for (const q of tile.pieces) for (const [x, y, r] of mountObstacles(s, q)) avoid.push([x, y, r + 0.6]);
   for (const sc of tile.screws) avoid.push([sc.x, sc.y, s.screwDiameter + 0.3 + 0.8]);
+  for (const [x, y, r] of lightHoles(s, plan, tile)) avoid.push([x, y, r + 0.8]);
   const inside = (x, y) => polys.some((poly) => pointInPolygon(x, y, poly)) && polys.every((poly) => edgeDistance(x, y, poly) >= 0.8);
   const fits = (x, y, w, h) => {
     const corners = [[x - w / 2, y - h / 2], [x + w / 2, y - h / 2], [x + w / 2, y + h / 2], [x - w / 2, y + h / 2]];
@@ -1053,6 +1061,7 @@ export function tileHoles(W, s, plan, tile, section) {
       ]], 'Positive')));
     }
     for (const c of tile.pockets) keepOut.push(k(new W.CrossSection([place(bowtie(s, POCKET_GROW + rim, c.scale), c.x, c.y, c.ang)], 'Positive')));
+    for (const [x, y, r] of lightHoles(s, plan, tile)) keepOut.push(k(W.CrossSection.circle(r + rim, 32).translate([x, y])));
     // the piece numbers on the front stay on solid material
     for (const { at } of tileLabels(s, plan, tile, section)) {
       const m = 1.2;
@@ -1102,33 +1111,13 @@ export function tileSolid(W, s, plan, tile, section, holes = undefined, preview 
       // It stands in a moat in the tile, so the fingers start deep down and are
       // long enough to bend without breaking. Round fillets where the sleeve meets
       // the moat floor, outside and inside: a sharp corner there is where it broke.
-      const { PIN_R: r, BARB: b, barbZ: zb, PIN_H: h, PIN_IN: ri, MOAT_R: mr, FILLET: rf0, FILLET_IN: rfi, ROOT } = d;
+      const { MOAT_R: mr } = d;
       const pocketDepth = Math.min(2, T / 2);
       const pocketShapes = tile.pockets.map((c) => place(bowtie(s, POCKET_GROW, c.scale), c.x, c.y, c.ang));
       const pins = new Map(); // moat depth -> pin solid
-      // quarter circle from (x0, y0) to (x1, y1) around (cx, cy)
-      const arc = (cx, cy, rad, a0, a1, n = 8) => Array.from({ length: n + 1 }, (_, i) => {
-        const a = a0 + ((a1 - a0) * i) / n;
-        return [cx + rad * Math.cos(a), cy + rad * Math.sin(a)];
-      });
       const pinFor = (md) => {
-        if (pins.has(md)) return pins.get(md);
-        const z0 = -md; // the moat floor, below the tile's top face
-        const rf = Math.min(rf0, md); // a shallow moat: a smaller fillet (it stays below the tile's face)
-        // outside: from the moat floor at r + rf up to the sleeve at z0 + rf (concave)
-        const profile = k(new W.CrossSection([[[0, z0 - 0.3], [r + rf, z0 - 0.3], [r + rf, z0], ...arc(r + rf, z0 + rf, rf, -Math.PI / 2, -Math.PI).slice(1, -1), [r, z0 + rf], [r, zb - b], [r + b, zb], [r - 0.3, h], [0, h]]]));
-        let pin = k(profile.revolve(64));
-        const fz = z0 + ROOT; // the fingers start here (solid ring below)
-        // the bore, with its bottom edge rounded: a fillet in the inside corner
-        const bore = k(new W.CrossSection([[[0, fz], ...arc(ri - rfi, fz + rfi, rfi, -Math.PI / 2, 0), [ri, h + 1], [0, h + 1]]]));
-        pin = k(pin.subtract(k(bore.revolve(48))));
-        // two crossing slots with round ends: a square corner is where a pin cracks
-        const sr = d.SLOT / 2, L = 2 * (r + 2);
-        const slot = k(k(W.Manifold.cube([d.SLOT, L, h - fz + 1], true).translate([0, 0, fz + sr + (h - fz + 1) / 2]))
-          .add(k(W.Manifold.cylinder(L, sr, sr, 24, true).rotate([90, 0, 0]).translate([0, 0, fz + sr]))));
-        pin = k(k(pin.subtract(slot)).subtract(k(slot.rotate([0, 0, 90]))));
-        pins.set(md, pin);
-        return pin;
+        if (!pins.has(md)) pins.set(md, clickPin(W, k, d, md));
+        return pins.get(md);
       };
       const moats = [];
       const key = d.hasKey ? k(W.Manifold.cylinder(d.KEY_H + 0.3, d.KEY_R, d.KEY_R - 0.2, 20).translate([0, 0, -0.3])) : null;
@@ -1155,6 +1144,7 @@ export function tileSolid(W, s, plan, tile, section, holes = undefined, preview 
       const sink = head - hole; // 90 degree countersink
       cuts.push(k(W.Manifold.cylinder(sink + 0.01, hole, head, 32).translate([sc.x, sc.y, T - sink])));
     }
+    cuts.push(...lightHoleCuts(W, k, s, plan, tile));
     const kh = plan.keyhole;
     if (kh && kh.tile === tile.n) {
       const { HEAD_R, SHANK_W, LEN } = KEYHOLE;

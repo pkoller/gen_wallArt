@@ -76,6 +76,9 @@ export const DEFAULTS = {
   // modular wall tiles
   mount: true,
   tileThickness: 4,
+  lightFrame: false,     // a box behind the panel for LED strips (src/lightframe.js)
+  lightDepth: 30,        // its depth, mm
+  lightGlow: true,       // preview: the LEDs switched on
   tileSize: 240,
   tileColor: '#f2f0ea',
   screws: 2,

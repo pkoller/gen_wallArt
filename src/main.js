@@ -7,6 +7,7 @@ import { makeSilhouette, setSilhouette, getSilhouette, silColours, silColourInde
 import { packPlates, estimate, buildKit, assemblySVG, MATERIALS } from './export.js';
 import { loadManifold, socketTooShallow, fromManifold, numberPlacement, pieceSolid } from './csg.js';
 import { planTiles, tileSections, tileHoles, tileSolid } from './tiles.js';
+import { lightDepth, lightOn, lightSegment, stripLength, FRAME_COLOR, MIN_DEPTH } from './lightframe.js';
 import { BOARD_SHAPES, WOODS, boardMesh, boardContent } from './board.js';
 import { humanFigure } from './human.js';
 import { FILAMENTS, BRANDS, BRAND_IDS, brandFilaments, setActiveBrands, snapPalette, filamentFor } from './filaments.js';
@@ -172,6 +173,11 @@ const SECTIONS = [
     { k: 'keyhole', t: 'check', label: 'Keyhole for a nail (top centre)', show: () => S.mount },
     { k: 'connectors', t: 'select', label: 'Click-in tabs between tiles', options: [[0, 'None'], [1, '1 per seam'], [2, '2 per seam'], [3, '3 per seam']], num: true, show: () => S.mount },
     { k: 'fitClearance', t: 'range', label: 'Fit clearance (mm)', min: 0, max: 0.5, step: 0.05, show: () => S.mount && S.clickMount },
+  ]],
+  ['LED backlight', [
+    { k: 'lightFrame', t: 'check', label: 'Light frame behind the tiles', show: () => S.mount },
+    { k: 'lightDepth', t: 'range', label: 'Frame depth (mm)', min: MIN_DEPTH, max: 60, step: 1, show: () => lightOn(S) },
+    { k: 'lightGlow', t: 'check', label: 'LEDs on (preview)', show: () => lightOn(S) },
   ]],
   ['Scale figure (preview)', [
     { k: 'human', t: 'check', label: 'Show person' },
@@ -715,7 +721,8 @@ camera.position.set(0, -250, 1400);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 
-scene.add(new THREE.HemisphereLight('#ffffff', '#8a8378', 1.1));
+const sky = new THREE.HemisphereLight('#ffffff', '#8a8378', 1.1);
+scene.add(sky);
 const sun = new THREE.DirectionalLight('#fff6ea', 2.2);
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
@@ -741,18 +748,60 @@ function disposeGroup() {
   for (const ch of [...group.children]) { ch.geometry.dispose(); [ch.material].flat().forEach((m) => m.dispose()); group.remove(ch); }
 }
 
+// The LEDs switched on: a picture of the light behind the panel (bright along the
+// frame's wall, a little weaker further in, dark outside), shown through the tiles and blades as
+// far as their filament lets light through; the room gets darker.
+let glowMap = null, glowSpan = 1;
+function setGlow(light) {
+  glowMap?.dispose(); glowMap = null;
+  const on = light && S.lightGlow;
+  sky.intensity = on ? 0.35 : 1.1; sun.intensity = on ? 0.45 : 2.2;
+  scene.background.set(on ? '#4a4844' : '#d9d6cf');
+  if (!on) return;
+  const c = document.createElement('canvas'), n = c.width = c.height = 1024, x = c.getContext('2d');
+  glowSpan = 1.3 * Math.max(S.width, S.height);
+  const trace = (P) => { x.beginPath(); for (const [a, b] of P) x.lineTo((a / glowSpan + 0.5) * n, (0.5 - b / glowSpan) * n); x.closePath(); };
+  x.fillStyle = '#060606'; x.fillRect(0, 0, n, n);
+  for (const { outline } of light.rings) {
+    x.save(); trace(outline); x.clip();
+    x.fillStyle = '#8c8c8c'; x.fillRect(0, 0, n, n);
+    x.strokeStyle = '#fff'; x.globalAlpha = 0.12;
+    for (const mm of [20, 40, 65, 95, 130, 170]) { x.lineWidth = (2 * mm / glowSpan) * n; trace(outline); x.stroke(); }
+    x.restore();
+  }
+  glowMap = new THREE.CanvasTexture(c);
+  glowMap.colorSpace = THREE.SRGBColorSpace;
+}
+function glowing(m, hex, amount) {
+  if (!glowMap) return m;
+  const f = filamentFor(hex);
+  m.emissive = new THREE.Color(hex); m.emissiveMap = glowMap;
+  m.emissiveIntensity = amount * (f?.finish === 'translucent' ? 3 : 0.08);
+  return m;
+}
+// flat texture coordinates over the panel, for the light behind it
+function glowUV(g) {
+  if (!glowMap) return g;
+  const p = g.attributes.position, uv = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i++) { uv[2 * i] = p.getX(i) / glowSpan + 0.5; uv[2 * i + 1] = p.getY(i) / glowSpan + 0.5; }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return g;
+}
+
 function rebuildScene() {
   disposeGroup();
   // T = how far the art's back sits in front of whatever carries it
   const T = tiles ? S.tileThickness : S.board ? 0 : 4;
+  const light = tiles?.plan.light, lift = light ? light.depth : 0; // the light frame holds the art off the wall
+  setGlow(light);
   sceneExt = Math.max(S.width, S.height);
   if (S.board) {
     const { mesh, ext } = boardMesh(S, boardContent(S, layout, tiles));
-    mesh.position.z = -T;
+    mesh.position.z = -T - lift;
     group.add(mesh);
     sceneExt = Math.max(sceneExt, 2 * ext);
-    wall.position.z = -T - S.boardThickness - 12; // board hangs slightly off the wall
-  } else wall.position.z = -T - 2;
+    wall.position.z = -T - lift - S.boardThickness - 12; // board hangs slightly off the wall
+  } else wall.position.z = -T - lift - 2;
   // Wall tiles off (and no board): only the blades, no wall behind them, so they can be seen from the back too
   wall.visible = S.mount || S.board;
   tileMeshes = [];
@@ -764,11 +813,17 @@ function rebuildScene() {
       const g = geometryFrom(fromManifold(man), -T);
       man.delete(); if (flat) flat.delete();
       const col = new THREE.Color(S.tileColor).offsetHSL(0, 0, i % 2 ? -0.04 : 0);
-      const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: col, roughness: 0.9, flatShading: true }));
+      const mesh = new THREE.Mesh(g, glowing(new THREE.MeshStandardMaterial({ color: col, roughness: 0.9, flatShading: true }), S.tileColor, 1));
       mesh.receiveShadow = true; mesh.castShadow = true;
       group.add(mesh);
       tileMeshes.push(mesh);
     });
+    if (light) for (const seg of light.segments) {
+      const g = geometryFrom(lightSegment(Wasm, S, tiles.plan, seg, true).mesh, -T - lift);
+      const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: FRAME_COLOR, roughness: 0.9, flatShading: true }));
+      mesh.receiveShadow = true; mesh.castShadow = true;
+      group.add(mesh);
+    }
     scheduleTileDetail();
   } else if (!S.board && S.mount) addBoard();
   pieceMeshes = []; pieceJob = null;
@@ -792,7 +847,7 @@ function geometryFrom(m, dz = 0) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
   g.computeVertexNormals();
-  return g;
+  return glowUV(g);
 }
 
 // Tile detail (screw countersinks, pockets, numbers; pins and tabs as plain boxes).
@@ -868,7 +923,7 @@ function addPieces() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
     g.computeVertexNormals();
-    const mesh = new THREE.Mesh(g, pieceMaterial(S.palette[c]));
+    const mesh = new THREE.Mesh(glowUV(g), pieceMaterial(S.palette[c]));
     mesh.userData.colour = c;
     mesh.castShadow = true; mesh.receiveShadow = true;
     if (mesh.material.transparent) mesh.renderOrder = 1;
@@ -924,10 +979,10 @@ function pieceMaterial(hex) {
     return m;
   }
   if (f?.finish === 'translucent') {
-    return new THREE.MeshPhysicalMaterial({
+    return glowing(new THREE.MeshPhysicalMaterial({
       color: hex, roughness: 0.25, transparent: true, opacity: 0.72,
       emissive: hex, emissiveIntensity: 0.18, clearcoat: 0.6, flatShading: true,
-    });
+    }), hex, 0.7);
   }
   const m = new THREE.MeshStandardMaterial({ color: hex, roughness: f?.finish === 'matte' ? 0.85 : f?.finish === 'glossy' ? 0.4 : 0.55, flatShading: true });
   if (f?.dual) dualColour(m, f.dual);
@@ -1321,7 +1376,14 @@ function warningItems(L, shallowPieces) {
   // the keyhole never takes a click pin; where the pins leave no room it moves off
   // centre (the panel then hangs crooked on one nail) or is left out
   const plan = tiles && tiles.plan;
-  if (plan && S.keyhole) {
+  if (plan && lightOn(S)) {
+    const light = plan.light;
+    if (!light) items.push({ id: 'light', cls: 'err', pieces: [], text: '<b>⛔ No light frame:</b> the panel is too small or too narrow for it' });
+    else if (light.loose.length > plan.tiles.length / 2 || !light.pins.length) items.push({ id: 'light', cls: 'warn', pieces: [], text: `Only ${plan.tiles.length - light.loose.length} of ${plan.tiles.length} tiles click onto the light frame, the others hang on their neighbours: use bigger tiles` });
+    if (light && filamentFor(S.tileColor)?.finish !== 'translucent') items.push({ id: 'lightcolour', cls: 'warn', pieces: [], text: 'LED backlight: the wall tiles are not in a translucent filament, so hardly any light comes through. Pick a translucent one under Colour' });
+    if (light && S.keyhole && !light.keyhole) items.push({ id: 'keyhole', cls: 'warn', pieces: [], text: 'No room for the keyhole in the light frame: hang it with the wall screws' });
+  }
+  if (plan && S.keyhole && !lightOn(S)) {
     const kh = plan.keyhole;
     if (!kh) items.push({ id: 'keyhole', cls: 'warn', pieces: [], text: 'No room for the keyhole between the click pins: hang the panel with the wall screws (or use bigger pieces)' });
     else if (Math.abs(kh.offCentre) > 1.01) items.push({ id: 'keyhole', cls: 'warn', pieces: L.pieces.filter((p) => p.tile === kh.tile),
@@ -1498,7 +1560,7 @@ function regenerate() {
   const ms = performance.now() - t0;
   let plates = [];
   try { plates = packPlates(S, layout); } catch (e) { /* too big */ }
-  const est = estimate(S, layout, tiles ? tiles.sections : null, tiles ? tiles.holes : null);
+  const est = estimate(S, layout, tiles ? tiles.sections : null, tiles ? tiles.holes : null, tiles ? tiles.plan : null);
   lastStats = { pieces: layout.pieces.length, plates: plates.length, grams: est.grams };
   lastPrice = SHOW_PRICE ? estimatePrice(S, lastStats) : null;
   document.querySelector('#cta .price').hidden = !SHOW_PRICE;
@@ -1514,6 +1576,7 @@ function regenerate() {
     <div><b>${fmtGrams(est.grams)}</b> ${(MATERIALS[S.material] || MATERIALS.pla).name} · ${est.metres.toFixed(0)} m</div>
     <div class="swatches">${counts.map((n, c) => `<span title="${filamentFor(S.palette[c]) ? filamentFor(S.palette[c]).name + ': ' : ''}${n} pieces, ${fmtGrams(est.perColor[c] || 0)}"><i style="background:${swatchBg(S.palette[c])}"></i>${n} · ${fmtGrams(est.perColor[c] || 0)}</span>`).join('')}${est.tileGrams ? `<span title="wall tiles${filamentFor(S.tileColor) ? ': ' + filamentFor(S.tileColor).name : ''}"><i style="background:${swatchBg(S.tileColor)}"></i>tiles · ${fmtGrams(est.tileGrams)}</span>` : ''}</div>
     ${tiles ? `<div><b>${tiles.plan.tiles.length}</b> wall tiles · ${tiles.plan.tiles.reduce((a, t) => a + t.screws.length, 0)} screws · ${tiles.plan.tabs.length} tabs${tiles.plan.connectors.length ? ` · ${tiles.plan.connectors.length} connectors` : ''}${tiles.plan.keyhole ? ' · keyhole' : ''}</div>` : ''}
+    ${tiles?.plan.light ? `<div>Light frame: <b>${tiles.plan.light.segments.length}</b> parts · ${fmtGrams(est.frameGrams)} · ${(stripLength(tiles.plan) / 1000).toFixed(1)} m LED strip</div>` : ''}
     ${layout.trimmed || layout.dropped ? `<div>${layout.trimmed} edge pieces trimmed${layout.dropped ? `, ${layout.dropped} slivers left out` : ''}</div>` : ''}
     ${layout.cutLimited ? `<div>${layout.cutLimited} edge blades lean or twist less to stay inside the edge cut</div>` : ''}
     ${layout.smooth ? `<div>Smooth tops${layout.snapped ? `: ${layout.snapped} tips snapped to their neighbours` : ''}</div>` : ''}
