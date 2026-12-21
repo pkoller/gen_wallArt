@@ -762,8 +762,8 @@ function setGlow(light) {
   glowSpan = 1.3 * Math.max(S.width, S.height);
   const trace = (P) => { x.beginPath(); for (const [a, b] of P) x.lineTo((a / glowSpan + 0.5) * n, (0.5 - b / glowSpan) * n); x.closePath(); };
   x.fillStyle = '#060606'; x.fillRect(0, 0, n, n);
-  for (const { outline } of light.rings) {
-    x.save(); trace(outline); x.clip();
+  for (const { edge, outline } of light.rings) {
+    x.save(); trace(edge); x.clip();
     x.fillStyle = '#8c8c8c'; x.fillRect(0, 0, n, n);
     x.strokeStyle = '#fff'; x.globalAlpha = 0.12;
     for (const mm of [20, 40, 65, 95, 130, 170]) { x.lineWidth = (2 * mm / glowSpan) * n; trace(outline); x.stroke(); }

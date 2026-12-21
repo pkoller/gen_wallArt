@@ -1,6 +1,8 @@
-// The light frame: a shallow box behind the panel for LED strips. A wall runs
-// round just inside the panel's outline, with the strip on its inner side shining
-// inwards, so translucent wall tiles glow. A lip along its foot goes against the
+// The light frame: a shallow box behind the panel for LED strips. The wall
+// is the panel's exact outline carried on backwards, so the light reaches the
+// outermost blades. A strip cannot bend round every corner of it: it sticks to a low
+// rail inside, which runs past the notches in wide arcs, shining inwards, and the
+// light passes over the rail into the tips. A lip along its foot goes against the
 // wall of the room (screw holes, a keyhole, a way out for the cable) and carries
 // posts. Each post ends in the click pin the blades sit on: it goes right through
 // a hole in the tile and snaps in just below the tile's front, under the blades.
@@ -10,8 +12,9 @@ import { mountDims, mountObstacles, clickPin, scope, fromManifold } from './csg.
 import { pointInPolygon, edgeDistance } from './shapes.js';
 
 export const FRAME_COLOR = '#ffffff'; // white: throws the light back into the box
-const INSET = 4;        // the wall stays this far inside the panel's outline
-const BOW = 40;         // the wall runs in wide arcs past the notches of the edge: a strip has to follow it
+const INSET = 3;        // the rail stays about this far inside the panel's outline
+const BOW = 40;         // the rail runs in wide arcs past the notches of the edge: a strip has to follow it
+const RAIL_H = 12;      // the rail's height above the foot, for strips up to 12 mm wide
 const WALL = 2.4, FLOOR = 2.4, LIP = 26;
 const MOAT = 4;         // the pin's moat in the post: fingers as long as in a 3 mm tile
 const BOSS_WALL = 1.4, POST_R = 5, POST_IN = 12.5; // post: far enough from the wall for the strip
@@ -91,7 +94,6 @@ export function planLight(W, s, plan, sections) {
   try {
     const whole = k(k(W.CrossSection.union(sections.map((c) => k(c.offset(0.6, 'Miter', 2))))).offset(-0.6, 'Miter', 2));
     const filled = k(new W.CrossSection(whole.toPolygons().map(toXY).filter((p) => area2(p) > 0), 'Positive'));
-    const edge = k(filled.offset(-1, 'Miter', 2));
     // the widest arcs that still follow the panel (narrower ones for narrow shapes)
     const inner = k(filled.offset(-INSET, 'Miter', 2));
     let soft = null;
@@ -99,8 +101,12 @@ export function planLight(W, s, plan, sections) {
       soft = k(k(k(inner.offset(-r, 'Round', 2, 128)).offset(r + 25, 'Round', 2, 128)).offset(-25, 'Round', 2, 96));
       if (soft.area() > 0.88 * inner.area()) break;
     }
-    const outer = k(k(soft.intersect(edge)).simplify(0.02));
-    const loops = outer.toPolygons().map(toXY).filter((p) => area2(p) > 2 * 3000);
+    const outer = k(k(soft.intersect(filled)).simplify(0.02));
+    // one rail per island of the panel (the largest, if the panel has a narrow waist)
+    const loops = filled.toPolygons().map(toXY).map((edge) => {
+      const mine = k(outer.intersect(k(new W.CrossSection([edge], 'Positive')))).toPolygons().map(toXY).filter((p) => area2(p) > 2 * 3000);
+      return { edge, outline: mine.sort((a, b) => area2(b) - area2(a))[0] };
+    }).filter((l) => l.outline);
     const tiles = plan.tiles.map((t, i) => ({
       n: t.n, i, polys: sections[i].toPolygons().map(toXY), edge: edgeFinder(sections[i].toPolygons().map(toXY)), box: sections[i].bounds(),
       obst: s.clickMount ? t.pieces.flatMap((p) => mountObstacles(s, p)) : [], pieces: t.pieces,
@@ -112,8 +118,16 @@ export function planLight(W, s, plan, sections) {
       if (dist < need) return -1;
       return t.polys.reduce((odd, P) => (pointInPolygon(x, y, P) ? !odd : odd), false) ? dist : -1;
     };
-    for (const outline of loops) {
-      const w = walk(outline), toWall = edgeFinder([outline]), ring = { outline, cuts: [], length: w.len };
+    for (const { edge, outline } of loops) {
+      const w = walk(outline), toWall = edgeFinder([outline]), ring = { edge, outline, cuts: [], length: w.len };
+      // how far it is from a spot on the rail out to the wall's outside
+      const toEdge = edgeFinder([edge]);
+      const reach = (q, u = 0) => {
+        const x = q.x + q.ux * u, y = q.y + q.uy * u;
+        let e = 0;
+        while (e < 80 && pointInPolygon(x - q.nx * e, y - q.ny * e, edge)) e += Math.max(0.3, toEdge(x - q.nx * e, y - q.ny * e));
+        return e;
+      };
       // every spot for a pin along the lip
       const spots = new Map();
       for (let t = 0; t < w.len; t += 1.5) {
@@ -158,11 +172,11 @@ export function planLight(W, s, plan, sections) {
       ring.pins = pins;
       const busy = pins.map((p) => [p.t, 15]);
       // the way out for the cable: at the bottom, near the middle
-      const sample = []; for (let t = 0; t < w.len; t += 1) sample.push(w.point(t));
+      const sample = []; for (let t = 0; t < w.len; t += 1) { const q = w.point(t); sample.push({ ...q, out: reach(q) }); }
       const clear = (t, r) => busy.every(([b, br]) => round(t - b, w.len) >= r + br);
       const y0 = Math.min(...sample.map((q) => q.y)), y1 = Math.max(...sample.map((q) => q.y));
       const xm = (Math.min(...sample.map((q) => q.x)) + Math.max(...sample.map((q) => q.x))) / 2;
-      const low = sample.filter((q) => q.ny > 0.8 && clear(q.t, 0)).sort((a, b) => (a.y - y0) + Math.abs(a.x - xm) * 0.5 - (b.y - y0) - Math.abs(b.x - xm) * 0.5)[0];
+      const low = sample.filter((q) => q.ny > 0.8 && clear(q.t, 0)).map((q) => ({ q, v: q.y - y0 + Math.abs(q.x - xm) * 0.5 + q.out })).sort((a, b) => a.v - b.v)[0]?.q;
       if (low) { ring.cable = low; busy.push([low.t, 10]); }
       // a keyhole at the top centre: the nail's head lies inside the box
       const lip = k(k(new W.CrossSection([outline], 'Positive')).offset(-LIP, 'Round', 2, 64)).toPolygons().map(toXY);
@@ -183,14 +197,20 @@ export function planLight(W, s, plan, sections) {
         if (!clear(q.t, 0) || pins.some((p) => cutDistance(q, p.x, p.y) < postRadius(s) + 1)) return Infinity;
         // (only where the foot has its normal width)
         if (toWall(q.x + q.nx * (LIP + 3), q.y + q.ny * (LIP + 3)) < LIP + 1) return Infinity;
+        // straight out through the wall, not along it
+        if (q.out > 60 || Math.abs(reach(q, 3) - reach(q, -3)) > 7) return Infinity;
         const a = w.point(q.t - 14), b = w.point(q.t + 14), turn = Math.acos(Math.max(-1, Math.min(1, a.ux * b.ux + a.uy * b.uy)));
         const mx = q.x + q.nx * 6, my = q.y + q.ny * 6;
         const seam = Math.max(...tiles.map((t) => inTile(t, mx, my)));
-        return turn * 40 + (seam < 0 ? 15 : Math.max(0, 15 - seam));
+        return turn * 40 + q.out / 2 + (seam < 0 ? 15 : Math.max(0, 15 - seam));
       });
+      // the wall's corners, each with the spot of the rail nearest to it
+      const corners = edge.map(([x, y]) => ({ x, y, t: sample.reduce((m, q) => { const d = (q.x - x) ** 2 + (q.y - y) ** 2; return d < m.d ? { d, t: q.t } : m; }, { d: Infinity }).t }));
       const boxOf = (a, b) => {
         let bx = [Infinity, Infinity, -Infinity, -Infinity];
         for (let t = a; t <= b; t += 3) { const q = w.point(t); for (const e of [0, LIP]) { const x = q.x + q.nx * e, y = q.y + q.ny * e; bx = [Math.min(bx[0], x), Math.min(bx[1], y), Math.max(bx[2], x), Math.max(bx[3], y)]; } }
+        // (and the ones just past a cut: it can run slantwise through a tip)
+        for (const { x, y, t } of corners) if ([t - w.len, t, t + w.len].some((v) => v >= a - 15 && v <= b + 15)) bx = [Math.min(bx[0], x), Math.min(bx[1], y), Math.max(bx[2], x), Math.max(bx[3], y)];
         return Math.max(bx[2] - bx[0], bx[3] - bx[1]);
       };
       const N = sample.length;
@@ -208,7 +228,7 @@ export function planLight(W, s, plan, sections) {
             if (!(v < Infinity) || (best && v >= best.v)) continue;
             if (cuts.every((c, i) => boxOf(c, i + 1 < n ? cuts[i + 1] + (cuts[i + 1] < c ? w.len : 0) : cuts[0] + (cuts[0] <= c ? w.len : 0)) <= limit)) best = { v, cuts };
           }
-          if (best) ring.cuts = best.cuts.map((t) => w.point(t));
+          if (best) ring.cuts = best.cuts.map((t) => { const q = w.point(t); return { ...q, out: reach(q) }; });
         }
       }
       // wall screws: two per segment, on the lip
@@ -238,9 +258,9 @@ export function planLight(W, s, plan, sections) {
     // the segments: the lip cut across at every cut, with the dovetails
     for (const ring of light.rings) {
       const o = k(new W.CrossSection([ring.outline], 'Positive'));
-      let lip = k(o.subtract(k(o.offset(-LIP, 'Round', 2, 64))));
+      let lip = k(k(new W.CrossSection([ring.edge], 'Positive')).subtract(k(o.offset(-LIP, 'Round', 2, 64))));
       const local = (c, pts) => pts.map(([u, v]) => [c.x + c.ux * u + c.nx * v, c.y + c.uy * u + c.ny * v]);
-      if (ring.cuts.length) lip = k(lip.subtract(k(new W.CrossSection(ring.cuts.map((c) => local(c, [[-CUT / 2, -4], [CUT / 2, -4], [CUT / 2, LIP + 4], [-CUT / 2, LIP + 4]])), 'NonZero'))));
+      if (ring.cuts.length) lip = k(lip.subtract(k(new W.CrossSection(ring.cuts.map((c) => local(c, [[-CUT / 2, -c.out - 2], [CUT / 2, -c.out - 2], [CUT / 2, LIP + 4], [-CUT / 2, LIP + 4]])), 'NonZero'))));
       const parts = lip.decompose().map((p) => k(p)).filter((p) => p.area() > 20);
       const tail = (c) => k(new W.CrossSection([local(c, [[-2, 10.5], [0, 10.5], [7, 8.5], [7, 18.5], [0, 16.5], [-2, 16.5]])], 'NonZero'));
       ring.segments = parts.map((p) => {
@@ -290,9 +310,8 @@ export function lightSegment(W, s, plan, seg, preview = false) {
   const k = scope(), C = W.CrossSection, M = W.Manifold;
   try {
     const { depth: D } = plan.light, { ring } = seg, { d, h } = pinDims(s);
-    const o = k(new C([ring.outline], 'Positive'));
-    const wall = k(k(o.subtract(k(o.offset(-WALL, 'Round', 2, 64)))).intersect(k(new C(seg.area, 'EvenOdd'))));
-    const add = [k(k(new C(seg.foot, 'EvenOdd')).extrude(FLOOR)), k(wall.extrude(D))], cut = [];
+    const band = (loop) => { const o = k(new C([loop], 'Positive')); return k(k(o.subtract(k(o.offset(-WALL, 'Miter', 2)))).intersect(k(new C(seg.area, 'EvenOdd')))); };
+    const add = [k(k(new C(seg.foot, 'EvenOdd')).extrude(FLOOR)), k(band(ring.edge).extrude(D)), k(band(ring.outline).extrude(FLOOR + RAIL_H))], cut = [];
     const R = d.MOAT_R + BOSS_WALL, z1 = D - MOAT - 1.5, z0 = z1 - (R - POST_R);
     const mine = ring.pins.filter((p) => seg.has(p.x, p.y));
     if (mine.length) {
@@ -319,7 +338,7 @@ export function lightSegment(W, s, plan, seg, preview = false) {
     }
     const c = ring.cable;
     if (c && seg.has(c.x + c.nx, c.y + c.ny)) {
-      cut.push(k(k(k(M.cube([10, 3 * WALL, 6], true)).rotate([0, 0, (Math.atan2(c.uy, c.ux) * 180) / Math.PI])).translate([c.x + c.nx * WALL / 2, c.y + c.ny * WALL / 2, FLOOR + 3])));
+      cut.push(k(k(k(M.cube([10, c.out + 2 * WALL + 2, 6], true)).rotate([0, 0, (Math.atan2(c.uy, c.ux) * 180) / Math.PI])).translate([c.x + c.nx * (WALL - c.out / 2), c.y + c.ny * (WALL - c.out / 2), FLOOR + 3])));
     }
     if (cut.length) man = k(man.subtract(k(M.union(cut))));
     return { mesh: fromManifold(man), volume: man.getProperties().volume };
@@ -329,13 +348,15 @@ export function lightSegment(W, s, plan, seg, preview = false) {
 // The length of LED strip that fits round the inside, mm
 export const stripLength = (plan) => plan.light.rings.reduce((a, r) => a + r.length - 2 * Math.PI * (WALL + 1), 0);
 // Rough size of the frame for the filament estimate: { volume, area } of its walls
-export const frameVolume = (plan) => plan.light.length * (WALL * plan.light.depth + (LIP - WALL) * FLOOR) + plan.light.pins.length * Math.PI * POST_R ** 2 * plan.light.depth;
+export const frameVolume = (plan) => plan.light.rings.reduce((a, r) => a + walk(r.edge).len * WALL * (plan.light.depth - FLOOR) + r.length * WALL * RAIL_H
+  + (Math.abs(area2(r.edge)) - Math.abs(area2(r.outline))) / 2 * FLOOR + r.length * LIP * FLOOR, 0) + plan.light.pins.length * Math.PI * POST_R ** 2 * plan.light.depth;
 
 // The frame on the map and the board template (X, Y: panel mm to picture mm)
 export function lightSVG(s, plan, X, Y) {
   const L = plan.light;
   if (!L) return '';
   const f = (v) => v.toFixed(2), out = [];
+  for (const r of L.rings) out.push(`<polygon points="${r.outline.map(([x, y]) => `${f(X(x))},${f(Y(y))}`).join(' ')}" fill="none" stroke="#e07b00" stroke-width="0.4" stroke-dasharray="2 2"/>`);
   for (const g of L.segments) {
     for (const loop of g.foot) out.push(`<polygon points="${loop.map(([x, y]) => `${f(X(x))},${f(Y(y))}`).join(' ')}" fill="none" stroke="#e07b00" stroke-width="0.6"/>`);
     const pts = g.area.flat(), cx = pts.reduce((a, p) => a + p[0], 0) / pts.length, cy = pts.reduce((a, p) => a + p[1], 0) / pts.length;
