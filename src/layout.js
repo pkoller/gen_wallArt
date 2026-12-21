@@ -79,6 +79,7 @@ export const DEFAULTS = {
   lightFrame: false,     // a box behind the panel for LED strips (src/lightframe.js)
   lightDepth: 30,        // its depth, mm
   lightGlow: true,       // preview: the LEDs switched on
+  roomLight: 100,        // preview: the light in the room, % (the light switch)
   tileSize: 240,
   tileColor: '#f2f0ea',
   screws: 2,

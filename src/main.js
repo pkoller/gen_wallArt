@@ -8,6 +8,7 @@ import { packPlates, estimate, buildKit, assemblySVG, MATERIALS } from './export
 import { loadManifold, socketTooShallow, fromManifold, numberPlacement, pieceSolid } from './csg.js';
 import { planTiles, tileSections, tileHoles, tileSolid } from './tiles.js';
 import { lightDepth, lightOn, lightSegment, stripLength, FRAME_COLOR, MIN_DEPTH } from './lightframe.js';
+import { makeGlow, litFromBehind, wallShimmer } from './glow.js';
 import { BOARD_SHAPES, WOODS, boardMesh, boardContent } from './board.js';
 import { humanFigure } from './human.js';
 import { FILAMENTS, BRANDS, BRAND_IDS, brandFilaments, setActiveBrands, snapPalette, filamentFor } from './filaments.js';
@@ -178,6 +179,7 @@ const SECTIONS = [
     { k: 'lightFrame', t: 'check', label: 'Light frame behind the tiles', show: () => S.mount },
     { k: 'lightDepth', t: 'range', label: 'Frame depth (mm)', min: MIN_DEPTH, max: 60, step: 1, show: () => lightOn(S) },
     { k: 'lightGlow', t: 'check', label: 'LEDs on (preview)', show: () => lightOn(S) },
+    { k: 'roomLight', t: 'range', label: 'Room light (%, preview)', min: 0, max: 100, step: 1, show: () => lightOn(S), view: () => { syncBoardBtn(); updateURL(); } },
   ]],
   ['Scale figure (preview)', [
     { k: 'human', t: 'check', label: 'Show person' },
@@ -379,13 +381,14 @@ function buildControls() {
         Object.assign(input, { type: 'range', min: c.min, max: c.max, step: c.step });
         out = document.createElement('input');
         Object.assign(out, { type: 'number', step: 'any', className: 'num' });
-        input.oninput = () => { S[c.k] = Number(input.value); out.value = input.value; if (c.then) { c.then(); syncControls(); } refreshVisibility(); schedule(); };
+        input.oninput = () => { S[c.k] = Number(input.value); out.value = input.value; if (c.view) return c.view(); if (c.then) { c.then(); syncControls(); } refreshVisibility(); schedule(); };
         // typed numbers may go past the slider's range (only kept above zero where needed)
         out.oninput = () => {
           const v = parseFloat(out.value.replace(',', '.'));
           if (!Number.isFinite(v)) return;
           S[c.k] = c.step >= 1 && Number.isInteger(c.step) && ['colorCount', 'spiralArms'].includes(c.k) ? Math.round(v) : v;
           input.value = v;
+          if (c.view) return c.view();
           if (c.then) { c.then(); for (const r of rows) if (r.c.t === 'range' && r.c !== c) { r.input.value = S[r.c.k]; r.out.value = S[r.c.k]; } }
           refreshVisibility(); schedule();
         };
@@ -748,44 +751,36 @@ function disposeGroup() {
   for (const ch of [...group.children]) { ch.geometry.dispose(); [ch.material].flat().forEach((m) => m.dispose()); group.remove(ch); }
 }
 
-// The LEDs switched on: a picture of the light behind the panel (bright along the
-// frame's wall, a little weaker further in, dark outside), shown through the tiles and blades as
-// far as their filament lets light through; the room gets darker.
-let glowMap = null, glowSpan = 1;
+// The LEDs behind the panel (src/glow.js)
+let glow = null;
+const isClear = (hex) => filamentFor(hex)?.finish === 'translucent';
 function setGlow(light) {
-  glowMap?.dispose(); glowMap = null;
-  const on = light && S.lightGlow;
-  sky.intensity = on ? 0.35 : 1.1; sun.intensity = on ? 0.45 : 2.2;
-  scene.background.set(on ? '#4a4844' : '#d9d6cf');
-  if (!on) return;
-  const c = document.createElement('canvas'), n = c.width = c.height = 1024, x = c.getContext('2d');
-  glowSpan = 1.3 * Math.max(S.width, S.height);
-  const trace = (P) => { x.beginPath(); for (const [a, b] of P) x.lineTo((a / glowSpan + 0.5) * n, (0.5 - b / glowSpan) * n); x.closePath(); };
-  x.fillStyle = '#060606'; x.fillRect(0, 0, n, n);
-  for (const { edge, outline } of light.rings) {
-    x.save(); trace(edge); x.clip();
-    x.fillStyle = '#8c8c8c'; x.fillRect(0, 0, n, n);
-    x.strokeStyle = '#fff'; x.globalAlpha = 0.12;
-    for (const mm of [20, 40, 65, 95, 130, 170]) { x.lineWidth = (2 * mm / glowSpan) * n; trace(outline); x.stroke(); }
-    x.restore();
+  glow?.dispose();
+  glow = light && S.lightGlow ? makeGlow(light.rings, light.depth, Math.max(S.width, S.height)) : null;
+}
+const litTile = (m) => (glow ? litFromBehind(m, glow, { clear: isClear(S.tileColor) ? 1.5 : 0 }) : m);
+// blades: light comes through the tile, or straight through its lightweight windows
+function litBlade(m, hex) {
+  if (!glow) return m;
+  const through = isClear(S.tileColor) ? 1 : S.lightweight ? 0.6 : 0;
+  return litFromBehind(m, glow, isClear(hex) ? { clear: 1.5 * through } : { spill: isClear(S.tileColor) ? S.tileColor : null });
+}
+
+// The light in the room: 1 is day, 0 is off. It fades when the switch is used.
+const ROOM = new THREE.Color('#d9d6cf');
+let roomNow = null, roomTime = 0; // null: nothing drawn yet, the first picture has the right light at once
+const roomGoal = () => (lightOn(S) ? Math.max(0, Math.min(100, S.roomLight ?? 100)) / 100 : 1);
+function setRoom(v) {
+  roomNow = v;
+  const l = 0.006 + 0.994 * v * v; // even steps for the eye; off keeps a trace, so shapes stay readable
+  sky.intensity = 1.1 * l; sun.intensity = 2.2 * l;
+  renderer.toneMappingExposure = 1 + 0.35 * (1 - v); // the eye gets used to the dark
+  scene.background.copy(ROOM).multiplyScalar(l);
+  for (const m of group.children) for (const mat of [m.material].flat()) {
+    if (mat.userData.selfLit) mat.emissiveIntensity = mat.userData.selfLit * l;
+    if (mat.userData.shimmer) mat.opacity = mat.userData.shimmer * (1 - 0.88 * v); // hardly seen by day
+    if (mat.userData.env) mat.envMapIntensity = mat.userData.env * l;
   }
-  glowMap = new THREE.CanvasTexture(c);
-  glowMap.colorSpace = THREE.SRGBColorSpace;
-}
-function glowing(m, hex, amount) {
-  if (!glowMap) return m;
-  const f = filamentFor(hex);
-  m.emissive = new THREE.Color(hex); m.emissiveMap = glowMap;
-  m.emissiveIntensity = amount * (f?.finish === 'translucent' ? 3 : 0.08);
-  return m;
-}
-// flat texture coordinates over the panel, for the light behind it
-function glowUV(g) {
-  if (!glowMap) return g;
-  const p = g.attributes.position, uv = new Float32Array(p.count * 2);
-  for (let i = 0; i < p.count; i++) { uv[2 * i] = p.getX(i) / glowSpan + 0.5; uv[2 * i + 1] = p.getY(i) / glowSpan + 0.5; }
-  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  return g;
 }
 
 function rebuildScene() {
@@ -813,7 +808,7 @@ function rebuildScene() {
       const g = geometryFrom(fromManifold(man), -T);
       man.delete(); if (flat) flat.delete();
       const col = new THREE.Color(S.tileColor).offsetHSL(0, 0, i % 2 ? -0.04 : 0);
-      const mesh = new THREE.Mesh(g, glowing(new THREE.MeshStandardMaterial({ color: col, roughness: 0.9, flatShading: true }), S.tileColor, 1));
+      const mesh = new THREE.Mesh(g, litTile(new THREE.MeshStandardMaterial({ color: col, roughness: 0.9, flatShading: true })));
       mesh.receiveShadow = true; mesh.castShadow = true;
       group.add(mesh);
       tileMeshes.push(mesh);
@@ -835,7 +830,16 @@ function rebuildScene() {
   humanBox = null;
   if (S.human) addHuman(half, T);
   else floor.visible = false;
+  if (glow && !S.board && S.showPieces) {
+    // what the wall round the panel gets: the average colour of what glows
+    const seen = layout.pieces.map((p) => S.palette[p.color]).filter(isClear), c = new THREE.Color(0, 0, 0);
+    for (const hex of seen) c.add(new THREE.Color(hex));
+    c.multiplyScalar((isClear(S.tileColor) || S.lightweight ? 1 : 0) / Math.max(1, layout.pieces.length));
+    if (isClear(S.tileColor)) c.add(new THREE.Color(S.tileColor).multiplyScalar(0.12));
+    group.add(wallShimmer(glow, c, wall.position.z + 0.5));
+  }
   finishScene();
+  setRoom(roomNow ?? roomGoal());
 }
 
 let sceneExt = 600;
@@ -847,7 +851,7 @@ function geometryFrom(m, dz = 0) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
   g.computeVertexNormals();
-  return glowUV(g);
+  return g;
 }
 
 // Tile detail (screw countersinks, pockets, numbers; pins and tabs as plain boxes).
@@ -923,7 +927,7 @@ function addPieces() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
     g.computeVertexNormals();
-    const mesh = new THREE.Mesh(glowUV(g), pieceMaterial(S.palette[c]));
+    const mesh = new THREE.Mesh(g, pieceMaterial(S.palette[c]));
     mesh.userData.colour = c;
     mesh.castShadow = true; mesh.receiveShadow = true;
     if (mesh.material.transparent) mesh.renderOrder = 1;
@@ -975,18 +979,21 @@ function pieceMaterial(hex) {
   const f = filamentFor(hex);
   if (f?.finish === 'silk') {
     const m = new THREE.MeshStandardMaterial({ color: hex, metalness: 0.55, roughness: 0.3, envMap: studio(), envMapIntensity: 0.9, flatShading: true });
+    m.userData.env = 0.9;
     if (f.dual) dualColour(m, f.dual);
-    return m;
+    return litBlade(m, hex);
   }
   if (f?.finish === 'translucent') {
-    return glowing(new THREE.MeshPhysicalMaterial({
+    const m = new THREE.MeshPhysicalMaterial({
       color: hex, roughness: 0.25, transparent: true, opacity: 0.72,
       emissive: hex, emissiveIntensity: 0.18, clearcoat: 0.6, flatShading: true,
-    }), hex, 0.7);
+    });
+    m.userData.selfLit = 0.18;
+    return litBlade(m, hex);
   }
   const m = new THREE.MeshStandardMaterial({ color: hex, roughness: f?.finish === 'matte' ? 0.85 : f?.finish === 'glossy' ? 0.4 : 0.55, flatShading: true });
   if (f?.dual) dualColour(m, f.dual);
-  return m;
+  return litBlade(m, hex);
 }
 
 // Wood: the palette colour is the wood tone (or stain); a procedural grain
@@ -1210,7 +1217,12 @@ function resize() {
 }
 new ResizeObserver(resize).observe(view);
 
-renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+renderer.setAnimationLoop(() => {
+  controls.update();
+  const now = performance.now(), dt = Math.min(200, now - roomTime), goal = roomGoal();
+  roomTime = now;
+  if (roomNow !== null && roomNow !== goal) setRoom(Math.abs(goal - roomNow) < 0.01 ? goal : goal + (roomNow - goal) * Math.exp(-dt / 120));
+  renderer.render(scene, camera); });
 
 // ---------- placing the uploaded picture ----------
 // "Move image": the picture lies see-through over the art; drag it with the
@@ -1349,7 +1361,7 @@ const statsEl = document.getElementById('statsBody');
 // their lean or twist), a plain warning goes quiet. Any
 // change to the design switches them all on again.
 const warnOff = { key: '', off: new Set() };
-const designKey = () => JSON.stringify({ ...S, human: 0 }); // the scale figure is not part of the design
+const designKey = () => JSON.stringify({ ...S, human: 0, roomLight: 0 }); // the scale figure is not part of the design
 let warnItems = []; // { id, text, cls: 'warn' | 'err', pieces, safety }
 // "1 blade leans" / "2 blades lean"
 const pl = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -1739,13 +1751,15 @@ function renderShots() {
     ['render_front.jpg', [0, -d * 0.04, d]],
     ['render_side.jpg', [d * 0.8 * Math.sin(a), d * 0.1, d * 0.8 * Math.cos(a)], [artHalf * 0.12, 0, 0]],
   ];
-  const canvases = [];
+  if (glow) views.push(['render_glow.jpg', views[0][1], undefined, 0]); // the same in the dark
+  const canvases = [], roomWas = roomNow;
   try {
     hide.forEach((m) => { m.visible = false; });
     floor.visible = false;
     renderer.setPixelRatio(1);
     renderer.setSize(W, H, false);
-    for (const [name, pos, look = [0, 0, 0]] of views) {
+    for (const [name, pos, look = [0, 0, 0], room = 1] of views) {
+      setRoom(room);
       const cam = new THREE.PerspectiveCamera(35, W / H, 1, 20000);
       cam.position.set(...pos);
       cam.lookAt(...look); // the side view looks a bit past the centre, so the panel sits in the middle
@@ -1758,6 +1772,7 @@ function renderShots() {
   } catch (e) { console.error(e); } finally {
     hide.forEach((m) => { m.visible = true; });
     floor.visible = floorWas;
+    setRoom(roomWas);
     renderer.setPixelRatio(ratio);
     renderer.setSize(size.x, size.y, false);
     renderer.render(scene, camera);
@@ -1834,13 +1849,16 @@ document.getElementById('loadProject').onchange = async (e) => {
 };
 const boardBtn = document.getElementById('toggleBoard');
 const humanBtn = document.getElementById('toggleHuman');
-function syncBoardBtn() { boardBtn.classList.toggle('active', !!S.board); humanBtn.classList.toggle('active', !!S.human); }
+const roomBtn = document.getElementById('toggleRoom');
+function syncBoardBtn() { boardBtn.classList.toggle('active', !!S.board); humanBtn.classList.toggle('active', !!S.human); roomBtn.hidden = !lightOn(S); roomBtn.classList.toggle('active', S.roomLight >= 50); }
+// the light switch: only the view changes, nothing is built again
+roomBtn.onclick = () => { S.roomLight = S.roomLight >= 50 ? 0 : 100; syncControls(); syncBoardBtn(); updateURL(); };
 humanBtn.onclick = () => { S.human = !S.human; syncControls(); syncBoardBtn(); schedule(); };
 boardBtn.onclick = () => { S.board = !S.board; syncControls(); syncBoardBtn(); schedule(); };
 document.getElementById('fitView').onclick = () => { frameCamera(true); };
 // Randomize: start from the default preset (Mountain landscape) and roll every block (randomize.js). The
 // blocks that are about how it is built and shown stay as they are.
-const KEEP_BLOCKS = ['Material', 'View', 'Back & mounting', 'Scale figure (preview)', 'Printing'];
+const KEEP_BLOCKS = ['Material', 'View', 'Back & mounting', 'LED backlight', 'Scale figure (preview)', 'Printing'];
 function keptValues() {
   const out = {};
   for (const [title, ctrls] of SECTIONS) if (KEEP_BLOCKS.includes(title)) for (const c of ctrls) if (c.k in S) out[c.k] = structuredClone(S[c.k]);

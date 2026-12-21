@@ -59,7 +59,8 @@ Everything runs client-side. There is no server, account or build step.
     (two tabs per seam, three on long ones; bow-tie connectors only where there is no room for a tab); a keyhole in the top-centre tile, right above the centre of
     mass, to hang the panel on one nail
   - optional light frame (LED backlight): a box behind the panel that the tiles click onto,
-    with room for an LED strip on its inner side, so translucent tiles glow
+    with room for an LED strip on its inner side, so translucent tiles glow; the preview shows the
+    light, with a switch for the light in the room
   - plate maps, a 1:1 assembly map, and a README with mounting steps
   - optional 1:1 wooden-board cutting template (full size and A4 pages)
 - **Filament estimate** from wall thickness, top/bottom thickness, infill and material,
@@ -293,6 +294,7 @@ privacy notice (Datenschutzerklärung) and, if it is commercial, an imprint.
 | `src/tiles.js` | Wall tiles, screw holes, pins, bow-tie connectors, keyhole hanger |
 | `src/joints.js` | Click-in tabs, ridge and locking pins between the tiles |
 | `src/lightframe.js` | Light frame for LED strips behind the tiles |
+| `src/glow.js` | The LED light in the preview |
 | `src/export.js` | Plate packing, 3MF writer, maps, filament estimate, print kit |
 | `src/board.js`, `src/template.js` | Wooden board preview and its cutting template |
 | `src/human.js` | Scale figure |
