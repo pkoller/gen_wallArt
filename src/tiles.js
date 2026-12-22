@@ -6,7 +6,7 @@
 import { mountDims, mountPoint, mountObstacles, socketTooShallow, clickPin, textSection, textWidth, scope, fromManifold } from './csg.js';
 import { pointInPolygon, insetConvex, edgeDistance, polygonArea, ccw } from './shapes.js';
 import { pieceBase } from './layout.js';
-import { lightOn, planLight, lightHoles, lightHoleCuts } from './lightframe.js';
+import { lightOn, planLight, lightHoles, lightHoleCuts, tileFrame } from './lightframe.js';
 import { SEAM, planTabs, previewTabs, tabKeepOut, jointOutline, joinTile, tabsClash, tileGroups, pinLengths, pinManifold, tabBoxes } from './joints.js';
 
 const MARGIN = 6;     // mm from the plate edge
@@ -262,7 +262,7 @@ export function planTiles(s, layout) {
   // a tile reaches as far beyond its outermost piece centres as the cells do
   let halfW = 0, halfH = 0;
   for (const p of pieces) for (const [x, y] of p.cell) { halfW = Math.max(halfW, Math.abs(x) + s.gap / 2); halfH = Math.max(halfH, Math.abs(y) + s.gap / 2); }
-  const frame = Math.max(0, s.frameSize || 0);
+  const frame = tileFrame(s);
   const size = Math.min(s.tileSize, s.plateSize - 2 * MARGIN);
   // with a frame the tiles are planned a bit smaller: room for the frame bits
   // of a neighbouring square that only this tile touches
@@ -774,7 +774,7 @@ function keepBowties(s, plan) {
 }
 
 function plainSections(W, s, plan) {
-  const frame = Math.max(0, s.frameSize || 0);
+  const frame = tileFrame(s);
   const limit = s.plateSize - 2 * MARGIN; // a tile must fit on the build plate
   const bases = plan.tiles.map((t) => {
     const k = scope();

@@ -17,8 +17,9 @@ const planned = (s) => {
   return { plan, sections: tileSections(W, s, plan) };
 };
 
-export const testSolids = (tileThickness) => test(`Ice ice baby with ${tileThickness} mm tiles, real solids`, () => {
-  const s = design({ ...PRESETS['Ice ice baby'], lightFrame: true, tileThickness });
+// extra: more settings (frame offset, smoothing, strip facing)
+export const testSolids = (tileThickness, extra = {}) => test(`Ice ice baby with ${tileThickness} mm tiles${Object.keys(extra).length ? ' and ' + JSON.stringify(extra) : ''}, real solids`, () => {
+  const s = design({ ...PRESETS['Ice ice baby'], lightFrame: true, tileThickness, ...extra });
   const { plan, sections } = planned(s), D = plan.light.depth, k = scope();
   try {
     assert.ok(D >= MIN_DEPTH);
@@ -30,8 +31,10 @@ export const testSolids = (tileThickness) => test(`Ice ice baby with ${tileThick
       assert.ok(m.boundingBox().max[2] < D + tileThickness);
     });
     const frame = k(W.Manifold.union(parts));
-    // the wall is the panel's exact outline: right under the tiles, all the way up
-    const panel = k(k(W.CrossSection.union(sections.map((c) => k(c.offset(0.6, 'Miter', 2))))).offset(-0.6, 'Miter', 2));
+    // the wall is the panel's exact outline (or the planned wall): right under the tiles, all the way up
+    const tiles = k(k(W.CrossSection.union(sections.map((c) => k(c.offset(0.6, 'Miter', 2))))).offset(-0.6, 'Miter', 2));
+    const panel = k(new W.CrossSection(plan.light.rings.map((r) => r.edge), 'Positive'));
+    assert.ok(k(panel.subtract(tiles)).area() < 1, 'the wall leaves the tiles');
     const top = k(frame.slice(D - 0.5)), band = k(panel.subtract(k(panel.offset(-2, 'Miter', 2))));
     assert.ok(k(top.subtract(panel)).area() < 1, 'the wall sticks out');
     assert.ok(k(band.subtract(top)).area() < 0.01 * band.area(), 'the wall leaves the outline');

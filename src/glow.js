@@ -10,9 +10,12 @@ const BOUNCE = 0.35;  // light thrown back by the white box, as part of the aver
 
 // Light on the back of the tiles, N x N spots over span mm (row 0 at the bottom).
 // Every bit of strip shines inwards from the rail; 1 is the average inside.
+// A strip facing the wall lights it, and the wall throws it back in: as if the
+// wall shone, and softer.
 export function lightField(rings, depth, span) {
   const leds = [], total = rings.reduce((a, r) => a + r.length, 0), step = Math.max(8, total / 220);
-  for (const { outline } of rings) {
+  for (const { outline: rail, glowFrom } of rings) {
+    const outline = glowFrom || rail;
     let next = 0, at = 0;
     for (let i = 0; i < outline.length; i++) {
       const [ax, ay] = outline[i], [bx, by] = outline[(i + 1) % outline.length], l = Math.hypot(bx - ax, by - ay);
@@ -38,7 +41,8 @@ export function lightField(rings, depth, span) {
   }
   const mean = sum / (count || 1) || 1;
   // the eye sees brightness less than linearly; so does the picture
-  for (let q = 0; q < field.length; q++) field[q] = BOUNCE + (1 - BOUNCE) * Math.pow(field[q] / mean, 0.7);
+  const soft = rings.some((r) => r.glowFrom && r.glowFrom !== r.outline), bounce = soft ? 0.55 : BOUNCE;
+  for (let q = 0; q < field.length; q++) field[q] = bounce + (1 - bounce) * Math.pow(field[q] / mean, soft ? 0.5 : 0.7);
   return { field, inside, size: N };
 }
 

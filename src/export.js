@@ -5,7 +5,7 @@ import { shapeOutline, bladeFootprint, pieceBase, ringPoint } from './layout.js'
 import { baseOutline, baseThickness } from './shapes.js';
 import { pieceSolid, mountPoint, numberPlacement } from './csg.js';
 import { tileSolid, connectorSolid, bowtieOutline, keyholeSVG, pinLengths, lockingPin } from './tiles.js';
-import { frameColour, lightSegment, lightSVG, stripLength, frameVolume } from './lightframe.js';
+import { facesOut, frameColour, lightSegment, lightSVG, stripLength, frameVolume } from './lightframe.js';
 import { boardTemplate } from './template.js';
 import { triangulate, ccw } from './shapes.js';
 
@@ -360,10 +360,11 @@ function lightSteps(s, plan) {
   return [
     n > 1 ? `1. Lay the ${n} parts (F1, F2, ... on the map) out on a table and press the dovetails of their feet into each other from above.` : '1. The frame is one part (F1 on the map).',
     [L.keyhole && 'Hang the frame on one nail (green cross on the map, keyhole in its foot)', L.screws.length && `${L.keyhole ? 'or, better,' : 'Screw it'} ${L.keyhole ? 'screw it ' : ''}to the wall through its foot (${s.screwDiameter} mm countersunk screws, red circles)`].filter(Boolean).join(', ').replace(/^/, '2. ') + '.',
-    `3. Stick an LED strip up to 12 mm wide on the low rail inside the frame (dashed on the map), on its inner side, shining inwards: about ${(stripLength(plan) / 1000).toFixed(1)} m. The cable goes out through the opening at the bottom.`,
+    `3. Stick an LED strip up to 12 mm wide on the low rail inside the frame (dashed on the map), ${facesOut(s) ? 'on its outer side, shining onto the wall of the frame (the wall throws the light back in, soft and even)' : 'on its inner side, shining inwards'}: about ${(stripLength(plan) / 1000).toFixed(1)} m. The cable goes out through the opening at the bottom.`,
     '4. Low-voltage strips only (5 to 24 V), no more than about 5 W per metre, with a power supply that fits the strip. PLA goes soft at about 55 °C: let the light run for an hour and feel the wall before you leave it on. PETG takes more heat.',
     ...(filamentFor(frameColour(s))?.finish === 'translucent' ? ['   The frame is translucent: some light comes out at its sides, so the edge glows and lights the wall round the panel; a little less comes through the tiles.'] : []),
-    '   If the tips of the panel stay too dark, stick a second strip on the outer side of the rail.\n   White wall paint or white paper behind the frame makes the light brighter and more even.',
+    (facesOut(s) ? '   If the middle stays too dark, stick a second strip on the inner side of the rail, shining inwards.\n' : '   If the tips of the panel stay too dark, stick a second strip on the outer side of the rail.\n')
+      + '   White wall paint or white paper behind the frame makes the light brighter and more even.',
     ...(L.loose.length ? [`   Tiles ${L.loose.map((t) => 'T' + t).join(', ')} have no pin of their own: they hang on their neighbours by the tabs.`] : []),
   ];
 }

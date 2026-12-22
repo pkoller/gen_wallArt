@@ -183,6 +183,11 @@ const SECTIONS = [
   ['LED backlight', [
     { k: 'lightFrame', t: 'check', label: 'Light frame behind the tiles', show: () => S.mount },
     { k: 'lightDepth', t: 'range', label: 'Frame depth (mm)', min: MIN_DEPTH, max: 60, step: 1, show: () => lightOn(S) },
+    { k: 'lightOffset', t: 'range', label: 'Frame offset (mm)', min: -40, max: 40, step: 1, show: () => lightOn(S),
+      title: 'Moves the frame\'s wall out (+, the wall tiles grow with it to cover it) or in (-, the outer blades then hang over the edge)' },
+    { k: 'lightSmooth', t: 'range', label: 'Smooth the outline (mm)', min: 0, max: 80, step: 1, show: () => lightOn(S),
+      title: 'Rounds the frame\'s outline instead of following the edge of the tiles exactly (it stays under the tiles)' },
+    { k: 'ledFacing', t: 'select', label: 'LED strip faces', options: [['in', 'Inward (brighter)'], ['out', 'Outward, onto the wall (softer, even)']], show: () => lightOn(S) },
     { k: 'lightGlow', t: 'check', label: 'LEDs on (preview)', show: () => lightOn(S) },
     { k: 'roomLight', t: 'range', label: 'Room light (%, preview)', min: 0, max: 100, step: 1, show: () => lightOn(S), view: () => { syncBoardBtn(); updateURL(); } },
   ]],

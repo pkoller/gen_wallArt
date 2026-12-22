@@ -13,6 +13,7 @@ import { pointInPolygon, edgeDistance } from './shapes.js';
 
 export const frameColour = (s) => s.frameColor || '#ffffff'; // white throws the most light back into the box
 const INSET = 3;        // the rail stays about this far inside the panel's outline
+const STRIP_ROOM = 12;  // more for a strip on the rail's outer side, facing the wall
 const BOW = 40;         // the rail runs in wide arcs past the notches of the edge: a strip has to follow it
 const RAIL_H = 12;      // the rail's height above the foot, for strips up to 12 mm wide
 const WALL = 2.4, FLOOR = 2.4, LIP = 26;
@@ -24,6 +25,10 @@ const PIN_STEP = 90;    // about one pin per this much of the outline (two per t
 export const MIN_DEPTH = 22;
 
 export const lightOn = (s) => !!(s.lightFrame && s.mount !== false);
+// How far the wall tiles reach past the outer pieces: their own frame, and an
+// outward light frame offset (the tiles grow with it, so they cover the box)
+export const tileFrame = (s) => Math.max(0, s.frameSize || 0) + (lightOn(s) ? Math.max(0, s.lightOffset || 0) : 0);
+export const facesOut = (s) => s.ledFacing === 'out';
 export const lightDepth = (s) => (lightOn(s) ? Math.max(MIN_DEPTH, s.lightDepth || 30) : 0);
 
 const toXY = (loop) => Array.from(loop, (q) => (Array.isArray(q) ? q : [q.x ?? q[0], q.y ?? q[1]]));
@@ -93,9 +98,16 @@ export function planLight(W, s, plan, sections) {
   const light = { depth: lightDepth(s), rings: [], pins: [], screws: [], keyhole: null, cable: null, length: 0, loose: [] };
   try {
     const whole = k(k(W.CrossSection.union(sections.map((c) => k(c.offset(0.6, 'Miter', 2))))).offset(-0.6, 'Miter', 2));
-    const filled = k(new W.CrossSection(whole.toPolygons().map(toXY).filter((p) => area2(p) > 0), 'Positive'));
+    const tilesShape = k(new W.CrossSection(whole.toPolygons().map(toXY).filter((p) => area2(p) > 0), 'Positive'));
+    // the wall: the tiles' outline (grown already for an outward offset), moved in
+    // for an inward one, then rounded; it always stays under the tiles
+    let filled = tilesShape;
+    const inward = Math.max(0, -(s.lightOffset || 0)), sm = Math.max(0, s.lightSmooth || 0);
+    if (inward) filled = k(filled.offset(-inward, 'Round', 2, 96));
+    if (sm) filled = k(k(k(k(filled.offset(sm, 'Round', 2, 96)).offset(-2 * sm, 'Round', 2, 96)).offset(sm, 'Round', 2, 96)).intersect(tilesShape));
+    if (inward || sm) filled = k(new W.CrossSection(k(filled.simplify(0.02)).toPolygons().map(toXY).filter((p) => area2(p) > 2 * 3000), 'Positive'));
     // the widest arcs that still follow the panel (narrower ones for narrow shapes)
-    const inner = k(filled.offset(-INSET, 'Miter', 2));
+    const inner = k(filled.offset(-(INSET + (facesOut(s) ? STRIP_ROOM : 0)), 'Miter', 2));
     let soft = null;
     for (const r of [BOW, 30, 20]) {
       soft = k(k(k(inner.offset(-r, 'Round', 2, 128)).offset(r + 25, 'Round', 2, 128)).offset(-25, 'Round', 2, 96));
@@ -119,7 +131,7 @@ export function planLight(W, s, plan, sections) {
       return t.polys.reduce((odd, P) => (pointInPolygon(x, y, P) ? !odd : odd), false) ? dist : -1;
     };
     for (const { edge, outline } of loops) {
-      const w = walk(outline), toWall = edgeFinder([outline]), ring = { edge, outline, cuts: [], length: w.len };
+      const w = walk(outline), toWall = edgeFinder([outline]), ring = { edge, outline, cuts: [], length: w.len, glowFrom: facesOut(s) ? edge : outline };
       // how far it is from a spot on the rail out to the wall's outside
       const toEdge = edgeFinder([edge]);
       const reach = (q, u = 0) => {
