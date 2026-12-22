@@ -11,7 +11,7 @@
 import { mountDims, mountObstacles, clickPin, scope, fromManifold } from './csg.js';
 import { pointInPolygon, edgeDistance } from './shapes.js';
 
-export const FRAME_COLOR = '#ffffff'; // white: throws the light back into the box
+export const frameColour = (s) => s.frameColor || '#ffffff'; // white throws the most light back into the box
 const INSET = 3;        // the rail stays about this far inside the panel's outline
 const BOW = 40;         // the rail runs in wide arcs past the notches of the edge: a strip has to follow it
 const RAIL_H = 12;      // the rail's height above the foot, for strips up to 12 mm wide

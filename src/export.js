@@ -5,7 +5,7 @@ import { shapeOutline, bladeFootprint, pieceBase, ringPoint } from './layout.js'
 import { baseOutline, baseThickness } from './shapes.js';
 import { pieceSolid, mountPoint, numberPlacement } from './csg.js';
 import { tileSolid, connectorSolid, bowtieOutline, keyholeSVG, pinLengths, lockingPin } from './tiles.js';
-import { FRAME_COLOR, lightSegment, lightSVG, stripLength, frameVolume } from './lightframe.js';
+import { frameColour, lightSegment, lightSVG, stripLength, frameVolume } from './lightframe.js';
 import { boardTemplate } from './template.js';
 import { triangulate, ccw } from './shapes.js';
 
@@ -599,10 +599,10 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
     const minX = Math.min(...xs), minY = Math.min(...ys);
     if (Math.max(Math.max(...xs) - minX, Math.max(...ys) - minY) > s.plateSize - 2 * MARGIN + 0.01) notes.push(`Light frame part F${seg.n} may not fit the build plate.`);
     const objects = [{ name: `Light frame F${seg.n}`, mesh, x: MARGIN - minX, y: MARGIN - minY }];
-    assembled.push({ name: `Light frame F${seg.n}`, mesh: placedMesh(mesh, 0, 0, 0, -s.tileThickness - light.depth), hex: FRAME_COLOR });
-    const name = `buildplate_${pad(++plateNo)}_light_frame${pad(seg.n)}_${colourName(FRAME_COLOR)}`;
-    zip.file(name + '.3mf', await make3MFBlob(model3MF(`Light frame F${seg.n}`, FRAME_COLOR, objects)));
-    collect(FRAME_COLOR, name, objects, 'frame');
+    assembled.push({ name: `Light frame F${seg.n}`, mesh: placedMesh(mesh, 0, 0, 0, -s.tileThickness - light.depth), hex: frameColour(s) });
+    const name = `buildplate_${pad(++plateNo)}_light_frame${pad(seg.n)}_${colourName(frameColour(s))}`;
+    zip.file(name + '.3mf', await make3MFBlob(model3MF(`Light frame F${seg.n}`, frameColour(s), objects)));
+    collect(frameColour(s), name, objects, 'frame');
   }
 
   // combined/: one file per filament colour, every kit plate a plate of it
@@ -659,7 +659,7 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
     const what = [`${tileCount} tiles`, pinCount && `${pinCount} locking pins`, connectorCount && `${connectorCount} bow-tie connectors`].filter(Boolean).join(' + ');
     parts.push(`  ${n} back plate parts (${what}): ${colourLabel(s.tileColor)}, ${est.tileGrams.toFixed(0)} g, ${range(piecePlates + 1, backPlates)}`);
   }
-  if (light) parts.push(`  ${light.segments.length} light frame parts: ${colourLabel(FRAME_COLOR)}, ${est.frameGrams.toFixed(0)} g, ${range(backPlates + 1, plateNo)}`);
+  if (light) parts.push(`  ${light.segments.length} light frame parts: ${colourLabel(frameColour(s))}, ${est.frameGrams.toFixed(0)} g, ${range(backPlates + 1, plateNo)}`);
   // warnings first, right at the top of the README: pieces without a back number
   // (only when numbers are cut at all), then the open ones from the designer and
   // anything the export ran into; no section at all when there are none

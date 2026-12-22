@@ -52,10 +52,17 @@ function texture(values, channels = 1) {
 }
 
 // The light behind one design: { tex, span, dispose }
-export function makeGlow(rings, depth, size) {
+// An LED colour at full strength (a blue strip shines as brightly as a white one)
+export function setLed(c, hex) {
+  c.set(hex);
+  return c.multiplyScalar(1 / Math.max(c.r, c.g, c.b, 1e-3));
+}
+
+// led: the strip's colour; setLed(glow.led, hex) recolours everything at once.
+export function makeGlow(rings, depth, size, led = '#ffffff') {
   const span = 1.15 * size, { field, inside } = lightField(rings, depth, span);
   const tex = texture(field);
-  return { tex, span, inside, field, dispose: () => tex.dispose() };
+  return { tex, span, inside, field, led: setLed(new THREE.Color(), led), dispose: () => tex.dispose() };
 }
 
 // Lets a material show the light from behind. clear: how much comes through its
@@ -71,13 +78,14 @@ export function litFromBehind(m, glow, { clear = 0, spill = null, fade = 40 }) {
     sh.uniforms.glowClear = { value: clear };
     sh.uniforms.glowSpill = { value: spill ? new THREE.Color(spill) : new THREE.Color(0, 0, 0) };
     sh.uniforms.glowFade = { value: fade };
+    sh.uniforms.glowLed = { value: glow.led }; // shared: a new colour needs no rebuild
     sh.vertexShader = 'varying vec3 vGlowPos;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vGlowPos = position;');
-    sh.fragmentShader = 'varying vec3 vGlowPos;\nuniform sampler2D glowTex;\nuniform float glowSpan, glowClear, glowFade;\nuniform vec3 glowSpill;\n'
+    sh.fragmentShader = 'varying vec3 vGlowPos;\nuniform sampler2D glowTex;\nuniform float glowSpan, glowClear, glowFade;\nuniform vec3 glowSpill, glowLed;\n'
       + sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   {
-    float light = texture2D(glowTex, vGlowPos.xy / glowSpan + 0.5).r;
+    vec3 light = glowLed * texture2D(glowTex, vGlowPos.xy / glowSpan + 0.5).r;
     vec3 gn = normalize(cross(dFdx(vGlowPos), dFdy(vGlowPos)));
-    if (vGlowPos.z < 0.01 && cameraPosition.z < 0.0) light = 0.0; // a tile seen from behind
+    if (vGlowPos.z < 0.01 && cameraPosition.z < 0.0) light = vec3(0.0); // a tile seen from behind
     float up = max(vGlowPos.z, 0.0);
     // faces towards the wall show nothing, steep ones less than flat ones
     float facing = smoothstep(-0.45, 0.35, gn.z) * (0.62 + 0.38 * gn.z);
@@ -110,7 +118,7 @@ export function wallShimmer(glow, colour, z) {
   for (let q = 0; q < a.length; q++) { px[4 * q] = c.r * a[q]; px[4 * q + 1] = c.g * a[q]; px[4 * q + 2] = c.b * a[q]; px[4 * q + 3] = 1; }
   const map = texture(px, 4);
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(glow.span * wide, glow.span * wide),
-    new THREE.MeshBasicMaterial({ map, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.4 }));
+    new THREE.MeshBasicMaterial({ map, color: glow.led, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.4 }));
   mesh.material.userData.shimmer = 0.4;
   mesh.material.addEventListener('dispose', () => map.dispose());
   mesh.position.z = z;
