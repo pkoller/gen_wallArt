@@ -362,6 +362,7 @@ function lightSteps(s, plan) {
     [L.keyhole && 'Hang the frame on one nail (green cross on the map, keyhole in its foot)', L.screws.length && `${L.keyhole ? 'or, better,' : 'Screw it'} ${L.keyhole ? 'screw it ' : ''}to the wall through its foot (${s.screwDiameter} mm countersunk screws, red circles)`].filter(Boolean).join(', ').replace(/^/, '2. ') + '.',
     `3. Stick an LED strip up to 12 mm wide on the low rail inside the frame (dashed on the map), on its inner side, shining inwards: about ${(stripLength(plan) / 1000).toFixed(1)} m. The cable goes out through the opening at the bottom.`,
     '4. Low-voltage strips only (5 to 24 V), no more than about 5 W per metre, with a power supply that fits the strip. PLA goes soft at about 55 °C: let the light run for an hour and feel the wall before you leave it on. PETG takes more heat.',
+    ...(filamentFor(frameColour(s))?.finish === 'translucent' ? ['   The frame is translucent: some light comes out at its sides, so the edge glows and lights the wall round the panel; a little less comes through the tiles.'] : []),
     '   If the tips of the panel stay too dark, stick a second strip on the outer side of the rail.\n   White wall paint or white paper behind the frame makes the light brighter and more even.',
     ...(L.loose.length ? [`   Tiles ${L.loose.map((t) => 'T' + t).join(', ')} have no pin of their own: they hang on their neighbours by the tabs.`] : []),
   ];

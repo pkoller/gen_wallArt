@@ -150,7 +150,7 @@ const SECTIONS = [
     { k: 'filaments', t: 'filaments', label: 'Filament', show: isPrint },
     { k: 'tileColor', t: 'tilecolour', slot: 'tile', label: 'Wall tiles', show: () => S.mount },
     { k: 'frameColor', t: 'tilecolour', slot: 'frame', label: 'Light frame', show: () => lightOn(S) },
-    { k: 'ledColor', t: 'color', label: 'LED light', show: () => lightOn(S), swatches: LED_COLOURS, view: () => { if (glow) setLed(glow.led, S.ledColor); updateURL(); } },
+    { k: 'ledColor', t: 'color', label: 'LED light', show: () => lightOn(S), swatches: LED_COLOURS, view: () => { if (glow) { setLed(glow.led, S.ledColor); for (const m of frameMeshes) m.material.emissive?.copy(frameMaterial().emissive); } updateURL(); } },
     { k: 'colorFreq', t: 'range', label: 'Frequency', min: 0.2, max: 8, step: 0.1, show: () => !shapeColoured() && ['rings', 'stripes', 'noise'].includes(S.colorMode) },
     { k: 'colorAngle', t: 'range', label: 'Angle (°)', min: 0, max: 360, step: 1, show: () => !shapeColoured() && ['stripes', 'direction'].includes(S.colorMode) },
   ]],
@@ -788,6 +788,15 @@ function litBlade(m, hex) {
   return litFromBehind(m, glow, isClear(hex) ? { clear: 1.5 * through } : { spill: isClear(S.tileColor) ? S.tileColor : null });
 }
 
+// The frame: in a clear filament it lets the LEDs' light out at the sides and glows
+function frameMaterial() {
+  const hex = frameColour(S);
+  if (!isClear(hex)) return new THREE.MeshStandardMaterial({ color: hex, roughness: 0.9, flatShading: true });
+  const m = new THREE.MeshPhysicalMaterial({ color: hex, roughness: 0.3, transparent: true, opacity: 0.6, clearcoat: 0.5, flatShading: true, depthWrite: false });
+  if (glow) { m.emissive = new THREE.Color(hex).lerp(new THREE.Color('#ffffff'), 0.5).multiply(glow.led); m.emissiveIntensity = 0.55; }
+  return m;
+}
+
 // The light in the room: 1 is day, 0 is off. It fades when the switch is used.
 const ROOM = new THREE.Color('#d9d6cf');
 let roomNow = null, roomTime = 0; // null: nothing drawn yet, the first picture has the right light at once
@@ -837,8 +846,8 @@ function rebuildScene() {
     });
     if (light) for (const seg of light.segments) {
       const g = geometryFrom(lightSegment(Wasm, S, tiles.plan, seg, true).mesh, -T - lift);
-      const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: frameColour(S), roughness: 0.9, flatShading: true }));
-      mesh.receiveShadow = true; mesh.castShadow = true;
+      const mesh = new THREE.Mesh(g, frameMaterial());
+      mesh.receiveShadow = true; mesh.castShadow = !isClear(frameColour(S));
       group.add(mesh);
       frameMeshes.push(mesh);
     }
@@ -859,6 +868,8 @@ function rebuildScene() {
     for (const hex of seen) c.add(new THREE.Color(hex));
     c.multiplyScalar((isClear(S.tileColor) || S.lightweight ? 1 : 0) / Math.max(1, layout.pieces.length));
     if (isClear(S.tileColor)) c.add(new THREE.Color(S.tileColor).multiplyScalar(0.12));
+    // a clear frame lets light out at the sides, right onto the wall
+    if (isClear(frameColour(S))) c.add(new THREE.Color(frameColour(S)).lerp(new THREE.Color('#ffffff'), 0.5).multiplyScalar(0.45));
     // (the strip's own colour comes on top, in the sheet's material)
     group.add(wallShimmer(glow, c, wall.position.z + 0.5));
   }
@@ -1428,7 +1439,7 @@ function warningItems(L, shallowPieces) {
     if (!light) items.push({ id: 'light', cls: 'err', pieces: [], text: '<b>⛔ No light frame:</b> the panel is too small or too narrow for it' });
     else if (light.loose.length > plan.tiles.length / 2 || !light.pins.length) items.push({ id: 'light', cls: 'warn', pieces: [], text: `Only ${plan.tiles.length - light.loose.length} of ${plan.tiles.length} tiles click onto the light frame, the others hang on their neighbours: use bigger tiles` });
     if (light && filamentFor(S.tileColor)?.finish !== 'translucent') items.push({ id: 'lightcolour', cls: 'warn', pieces: [], text: 'LED backlight: the wall tiles are not in a translucent filament, so hardly any light comes through. Pick a translucent one under Colour' });
-    if (light && new THREE.Color(frameColour(S)).getHSL({}).l < 0.6) items.push({ id: 'framecolour', cls: 'warn', pieces: [], text: 'LED backlight: a dark light frame swallows much of the light. White (or another light colour) throws it back into the box' });
+    if (light && !isClear(frameColour(S)) && new THREE.Color(frameColour(S)).getHSL({}).l < 0.6) items.push({ id: 'framecolour', cls: 'warn', pieces: [], text: 'LED backlight: a dark light frame swallows much of the light. White (or another light colour) throws it back into the box' });
     if (light && S.keyhole && !light.keyhole) items.push({ id: 'keyhole', cls: 'warn', pieces: [], text: 'No room for the keyhole in the light frame: hang it with the wall screws' });
   }
   if (plan && S.keyhole && !lightOn(S)) {
