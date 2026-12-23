@@ -5,6 +5,7 @@ import { shapeOutline, bladeFootprint, pieceBase, ringPoint } from './layout.js'
 import { baseOutline, baseThickness } from './shapes.js';
 import { pieceSolid, mountPoint, numberPlacement } from './csg.js';
 import { tileSolid, connectorSolid, bowtieOutline, keyholeSVG, pinLengths, lockingPin } from './tiles.js';
+import { facesOut, frameColour, lightSegment, lightSVG, stripLength, frameVolume } from './lightframe.js';
 import { boardTemplate } from './template.js';
 import { triangulate, ccw } from './shapes.js';
 
@@ -147,7 +148,7 @@ const polyArea = (pts) => { let a = 0; for (let i = 0; i < pts.length; i++) { co
 
 // Filament estimate. sections: tile CrossSections (or null when tiles are off).
 // holes: lightweight windows per tile (CrossSection or null), optional
-export function estimate(s, layout, sections, holes = null) {
+export function estimate(s, layout, sections, holes = null, plan = null) {
   const density = (MATERIALS[s.material] || MATERIALS.pla).density;
   const zb = baseThickness(s);
   const perColor = new Array(Math.max(1, s.colorCount)).fill(0);
@@ -186,8 +187,12 @@ export function estimate(s, layout, sections, holes = null) {
     });
     printed += tilePrinted;
   }
+  // the light frame: thin walls, so nearly all of it is solid
+  const framePrinted = plan?.light ? frameVolume(plan) : 0;
+  solid += framePrinted; printed += framePrinted;
   const g = (v) => (v / 1000) * density;
   return {
+    frameGrams: g(framePrinted),
     volume: printed,
     grams: g(printed),
     solidGrams: g(solid),
@@ -350,6 +355,19 @@ ${tiles ? tilesSVG(s, tiles) : ''}
 }
 
 // README, mounting step 2: how the tiles go together
+function lightSteps(s, plan) {
+  const L = plan.light, n = L.segments.length;
+  return [
+    n > 1 ? `1. Lay the ${n} parts (F1, F2, ... on the map) out on a table and press the dovetails of their feet into each other from above.` : '1. The frame is one part (F1 on the map).',
+    [L.keyhole && 'Hang the frame on one nail (green cross on the map, keyhole in its foot)', L.screws.length && `${L.keyhole ? 'or, better,' : 'Screw it'} ${L.keyhole ? 'screw it ' : ''}to the wall through its foot (${s.screwDiameter} mm countersunk screws, red circles)`].filter(Boolean).join(', ').replace(/^/, '2. ') + '.',
+    `3. Stick an LED strip up to 12 mm wide on the low rail inside the frame (dashed on the map), ${facesOut(s) ? 'on its outer side, shining onto the wall of the frame (the wall throws the light back in, soft and even)' : 'on its inner side, shining inwards'}: about ${(stripLength(plan) / 1000).toFixed(1)} m. The cable goes out through the opening at the bottom.`,
+    '4. Low-voltage strips only (5 to 24 V), no more than about 5 W per metre, with a power supply that fits the strip. PLA goes soft at about 55 °C: let the light run for an hour and feel the wall before you leave it on. PETG takes more heat.',
+    ...(filamentFor(frameColour(s))?.finish === 'translucent' ? ['   The frame is translucent: some light comes out at its sides, so the edge glows and lights the wall round the panel; a little less comes through the tiles.'] : []),
+    (facesOut(s) ? '   If the middle stays too dark, stick a second strip on the inner side of the rail, shining inwards.\n' : '   If the tips of the panel stay too dark, stick a second strip on the outer side of the rail.\n')
+      + '   White wall paint or white paper behind the frame makes the light brighter and more even.',
+    ...(L.loose.length ? [`   Tiles ${L.loose.map((t) => 'T' + t).join(', ')} have no pin of their own: they hang on their neighbours by the tabs.`] : []),
+  ];
+}
 function joinSteps(plan) {
   if (plan.tiles.length < 2) return ['2. (Only one tile: nothing to join.)'];
   const tabs = (plan.tabs || []).length, keys = plan.connectors.length, pins = pinLengths(plan);
@@ -380,6 +398,7 @@ function tilesSVG(s, { plan, polygons }) {
     const cs = Math.cos(c.ang), sn = Math.sin(c.ang);
     out.push(`<polygon points="${bt.map(([x, y]) => P([c.x + x * cs - y * sn, c.y + x * sn + y * cs])).join(' ')}" fill="#1d3fbf" fill-opacity="0.25" stroke="#1d3fbf" stroke-width="0.5"/>`);
   }
+  out.push(lightSVG(s, plan, (x) => x + W / 2, (y) => H / 2 - y));
   return out.join('\n');
 }
 
@@ -572,6 +591,22 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
     }
   }
 
+  // the light frame behind the tiles: one segment per build plate
+  const backPlates = plateNo, light = W && tiles ? tiles.plan.light : null;
+  if (light) for (const seg of light.segments) {
+    onProgress(`Light frame ${seg.n} of ${light.segments.length}`);
+    await pause();
+    const { mesh } = lightSegment(W, s, tiles.plan, seg);
+    const xs = mesh.verts.map((v) => v[0]), ys = mesh.verts.map((v) => v[1]);
+    const minX = Math.min(...xs), minY = Math.min(...ys);
+    if (Math.max(Math.max(...xs) - minX, Math.max(...ys) - minY) > s.plateSize - 2 * MARGIN + 0.01) notes.push(`Light frame part F${seg.n} may not fit the build plate.`);
+    const objects = [{ name: `Light frame F${seg.n}`, mesh, x: MARGIN - minX, y: MARGIN - minY }];
+    assembled.push({ name: `Light frame F${seg.n}`, mesh: placedMesh(mesh, 0, 0, 0, -s.tileThickness - light.depth), hex: frameColour(s) });
+    const name = `buildplate_${pad(++plateNo)}_light_frame${pad(seg.n)}_${colourName(frameColour(s))}`;
+    zip.file(name + '.3mf', await make3MFBlob(model3MF(`Light frame F${seg.n}`, frameColour(s), objects)));
+    collect(frameColour(s), name, objects, 'frame');
+  }
+
   // combined/: one file per filament colour, every kit plate a plate of it
   const combined = [];
   if (byColour.size) {
@@ -609,7 +644,7 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
   const { image, ...settings } = s;
   zip.file('project.json', JSON.stringify(settings, null, 2));
   for (const r of renders) zip.file(r.name, r.blob);
-  const est = estimate(s, layout, tiles ? tiles.sections : null, tiles ? tiles.holes : null);
+  const est = estimate(s, layout, tiles ? tiles.sections : null, tiles ? tiles.holes : null, tiles ? tiles.plan : null);
   const mat = (MATERIALS[s.material] || MATERIALS.pla).name;
   // one line per filament: the blade colours, then the back plate (tiles, locking pins, connectors)
   const range = (a, b) => (a === b ? `build plate ${a}` : `build plates ${a}-${b}`);
@@ -624,8 +659,9 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
   if (tileCount) {
     const n = tileCount + pinCount + connectorCount;
     const what = [`${tileCount} tiles`, pinCount && `${pinCount} locking pins`, connectorCount && `${connectorCount} bow-tie connectors`].filter(Boolean).join(' + ');
-    parts.push(`  ${n} back plate parts (${what}): ${colourLabel(s.tileColor)}, ${est.tileGrams.toFixed(0)} g, ${range(piecePlates + 1, plateNo)}`);
+    parts.push(`  ${n} back plate parts (${what}): ${colourLabel(s.tileColor)}, ${est.tileGrams.toFixed(0)} g, ${range(piecePlates + 1, backPlates)}`);
   }
+  if (light) parts.push(`  ${light.segments.length} light frame parts: ${colourLabel(frameColour(s))}, ${est.frameGrams.toFixed(0)} g, ${range(backPlates + 1, plateNo)}`);
   // warnings first, right at the top of the README: pieces without a back number
   // (only when numbers are cut at all), then the open ones from the designer and
   // anything the export ran into; no section at all when there are none
@@ -664,13 +700,18 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
     const where = kh && Math.abs(kh.offCentre) > 1.01 ? `${Math.abs(kh.offCentre).toFixed(0)} mm off centre` : 'top centre';
     const screws = tiles.plan.tiles.some((t) => t.screws.length);
     const screwText = `screw each tile to the wall through its countersunk holes (${s.screwDiameter} mm countersunk screws; red circles on the map)`;
-    lines.push('', 'Mounting',
+    const steps = light ? lightSteps(s, tiles.plan) : [];
+    if (light) lines.push('', 'Light frame', ...steps, '', 'Mounting the tiles on the light frame',
+      '1. Lay the tiles out face down as on assembly_map.svg (T1 is top left; the tile number is on its back).',
+      ...joinSteps(tiles.plan),
+      `3. Hold the joined tiles in front of the frame so its ${light.pins.length} pins (orange circles on the map) stand in their holes, and press next to each pin until it clicks. Do this before the blades go on: they cover the holes.`);
+    else lines.push('', 'Mounting',
       '1. Lay the tiles out face down as on assembly_map.svg (T1 is top left; the tile number is on its back).',
       ...joinSteps(tiles.plan),
       kh
         ? `3. Hang the panel on one nail: the green cross on the map (keyhole on the back of tile T${kh.tile}, ${where}); put the nail head through the round opening and let the panel drop onto it.${screws ? ` Or, for a heavy panel, ${screwText}.` : ''}`
-        : screws ? `3. ${screwText[0].toUpperCase() + screwText.slice(1)}.` : '3. Fix the tiles to the wall or board (the design has no screw holes and no keyhole).',
-      s.clickMount
+        : screws ? `3. ${screwText[0].toUpperCase() + screwText.slice(1)}.` : '3. Fix the tiles to the wall or board (the design has no screw holes and no keyhole).');
+    lines.push(s.clickMount
         ? `4. Click each piece onto ${pinWord}${s.backNumbers ? ' (the piece number is engraved on the tile next to it)' : ''}. The small key pin only lets it go on one way round.`
           + (noKey ? ` ${noKey} pieces have no room for a key pin: turn them by their number.` : '')
           + (glued ? ` ${glued} pieces are too small for a pin: glue them on.` : '')
@@ -683,7 +724,7 @@ export async function buildKit(W, s, layout, tiles, onProgress = () => {}, rende
       `- board_template.svg is the board at 1:1 (${tpl.W.toFixed(0)} x ${tpl.H.toFixed(0)} mm, ${s.boardThickness} mm thick). The black line is the cut line.`,
       `- board_template_pages/ holds the same drawing on ${tpl.pages.length} A4 pages (${tpl.rows} rows x ${tpl.cols} columns). Print at 100 % (no "fit to page"), check the 100 mm scale bar, then tape the pages together: the grey strips overlap the next page and the small crosses line up.`,
       tileCount
-        ? '- Tape the template to the board, drill pilot holes at the red crosses, then screw each tile (dashed blue outline) on through its countersunk holes.'
+        ? '- Tape the template to the board, drill pilot holes at the red crosses, then screw ' + (light ? 'the light frame (orange outline)' : 'each tile (dashed blue outline)') + ' on through its countersunk holes.'
         : '- Tape the template to the board and glue each numbered piece onto its outline.',
       '- The centre lines and the TOP arrow mark the middle and the top of the board.');
   }

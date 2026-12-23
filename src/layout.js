@@ -76,6 +76,15 @@ export const DEFAULTS = {
   // modular wall tiles
   mount: true,
   tileThickness: 4,
+  lightFrame: false,     // a box behind the panel for LED strips (src/lightframe.js)
+  lightDepth: 30,        // its depth, mm
+  lightOffset: 0,        // mm: the frame's wall moved out (the wall tiles grow with it) or in (-)
+  lightSmooth: 0,        // mm: rounds the wall's outline (it stays under the tiles)
+  ledFacing: 'in',       // the strip shines 'in' to the middle, or 'out' onto the frame's wall
+  frameColor: '#ffffff', // its filament: a light one throws the light back into the box
+  lightGlow: true,       // preview: the LEDs switched on
+  ledColor: '#ffe2b8',   // the LED strip's light (warm white); preview only
+  roomLight: 100,        // preview: the light in the room, % (the light switch)
   tileSize: 240,
   tileColor: '#f2f0ea',
   screws: 2,

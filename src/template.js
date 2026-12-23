@@ -2,6 +2,7 @@
 // plus the same drawing split into A4 pages that overlap for taping together.
 import { boardOutline, boardContent, BOARD_SHAPES, WOODS } from './board.js';
 import { keyholeSVG } from './tiles.js';
+import { lightSVG } from './lightframe.js';
 
 const f2 = (x) => (Math.round(x * 100) / 100).toString();
 const A4 = { w: 210, h: 297, m: 10, overlap: 10 };
@@ -43,6 +44,7 @@ function drawing(s, layout, tiles) {
       const kh = tiles.plan.keyhole;
       if (kh && kh.tile === t.n) out.push(keyholeSVG(kh, (x) => x, (y) => -y));
     });
+    out.push(lightSVG(s, tiles.plan, (x) => x, (y) => -y));
   } else {
     // no tiles: where each numbered piece is glued
     for (const p of layout.pieces) {

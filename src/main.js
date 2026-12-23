@@ -7,6 +7,8 @@ import { makeSilhouette, setSilhouette, getSilhouette, silColours, silColourInde
 import { packPlates, estimate, buildKit, assemblySVG, MATERIALS } from './export.js';
 import { loadManifold, socketTooShallow, fromManifold, numberPlacement, pieceSolid } from './csg.js';
 import { planTiles, tileSections, tileHoles, tileSolid } from './tiles.js';
+import { lightDepth, lightOn, lightSegment, stripLength, frameColour, MIN_DEPTH } from './lightframe.js';
+import { makeGlow, litFromBehind, wallShimmer, setLed } from './glow.js';
 import { BOARD_SHAPES, WOODS, boardMesh, boardContent } from './board.js';
 import { humanFigure } from './human.js';
 import { FILAMENTS, BRANDS, BRAND_IDS, brandFilaments, setActiveBrands, snapPalette, filamentFor } from './filaments.js';
@@ -51,6 +53,9 @@ let Wasm = null;    // manifold-3d
 
 // ---------- controls ----------
 const opts = (o) => Object.entries(o);
+// quick picks for the LED light: whites by colour temperature, then RGB strip colours
+const LED_COLOURS = [['#ffc98a', 'Warm white (2700 K)'], ['#ffe2b8', 'Warm white (3000 K)'], ['#fff4e8', 'Neutral white (4000 K)'], ['#e8f0ff', 'Cool white (6500 K)'],
+  ['#ff2a1a', 'Red'], ['#ff8a00', 'Orange'], ['#20ff40', 'Green'], ['#00c8ff', 'Ice blue'], ['#2040ff', 'Blue'], ['#c030ff', 'Purple'], ['#ff30a0', 'Pink']];
 const CRAFTS = [['filament', '3D print filament'], ['wood', 'Wood']];
 const isPrint = () => (S.craft || 'filament') === 'filament';
 // full geometry goes with blades only or wall tiles only
@@ -143,7 +148,9 @@ const SECTIONS = [
     { k: 'palettes', t: 'palettes', label: 'Presets' },
     { k: 'palette', t: 'palette', label: 'Palette' },
     { k: 'filaments', t: 'filaments', label: 'Filament', show: isPrint },
-    { k: 'tileColor', t: 'tilecolour', label: 'Wall tiles', show: () => S.mount },
+    { k: 'tileColor', t: 'tilecolour', slot: 'tile', label: 'Wall tiles', show: () => S.mount },
+    { k: 'frameColor', t: 'tilecolour', slot: 'frame', label: 'Light frame', show: () => lightOn(S) },
+    { k: 'ledColor', t: 'color', label: 'LED light', show: () => lightOn(S), swatches: LED_COLOURS, view: () => { if (glow) { setLed(glow.led, S.ledColor); for (const m of frameMeshes) m.material.emissive?.copy(frameMaterial().emissive); } updateURL(); } },
     { k: 'colorFreq', t: 'range', label: 'Frequency', min: 0.2, max: 8, step: 0.1, show: () => !shapeColoured() && ['rings', 'stripes', 'noise'].includes(S.colorMode) },
     { k: 'colorAngle', t: 'range', label: 'Angle (°)', min: 0, max: 360, step: 1, show: () => !shapeColoured() && ['stripes', 'direction'].includes(S.colorMode) },
   ]],
@@ -172,6 +179,17 @@ const SECTIONS = [
     { k: 'keyhole', t: 'check', label: 'Keyhole for a nail (top centre)', show: () => S.mount },
     { k: 'connectors', t: 'select', label: 'Click-in tabs between tiles', options: [[0, 'None'], [1, '1 per seam'], [2, '2 per seam'], [3, '3 per seam']], num: true, show: () => S.mount },
     { k: 'fitClearance', t: 'range', label: 'Fit clearance (mm)', min: 0, max: 0.5, step: 0.05, show: () => S.mount && S.clickMount },
+  ]],
+  ['LED backlight', [
+    { k: 'lightFrame', t: 'check', label: 'Light frame behind the tiles', show: () => S.mount },
+    { k: 'lightDepth', t: 'range', label: 'Frame depth (mm)', min: MIN_DEPTH, max: 60, step: 1, show: () => lightOn(S) },
+    { k: 'lightOffset', t: 'range', label: 'Frame offset (mm)', min: -40, max: 40, step: 1, show: () => lightOn(S),
+      title: 'Moves the frame\'s wall out (+, the wall tiles grow with it to cover it) or in (-, the outer blades then hang over the edge)' },
+    { k: 'lightSmooth', t: 'range', label: 'Smooth the outline (mm)', min: 0, max: 80, step: 1, show: () => lightOn(S),
+      title: 'Rounds the frame\'s outline instead of following the edge of the tiles exactly (it stays under the tiles)' },
+    { k: 'ledFacing', t: 'select', label: 'LED strip faces', options: [['in', 'Inward (brighter)'], ['out', 'Outward, onto the wall (softer, even)']], show: () => lightOn(S) },
+    { k: 'lightGlow', t: 'check', label: 'LEDs on (preview)', show: () => lightOn(S) },
+    { k: 'roomLight', t: 'range', label: 'Room light (%, preview)', min: 0, max: 100, step: 1, show: () => lightOn(S), view: () => { syncBoardBtn(); updateURL(); } },
   ]],
   ['Scale figure (preview)', [
     { k: 'human', t: 'check', label: 'Show person' },
@@ -373,13 +391,14 @@ function buildControls() {
         Object.assign(input, { type: 'range', min: c.min, max: c.max, step: c.step });
         out = document.createElement('input');
         Object.assign(out, { type: 'number', step: 'any', className: 'num' });
-        input.oninput = () => { S[c.k] = Number(input.value); out.value = input.value; if (c.then) { c.then(); syncControls(); } refreshVisibility(); schedule(); };
+        input.oninput = () => { S[c.k] = Number(input.value); out.value = input.value; if (c.view) return c.view(); if (c.then) { c.then(); syncControls(); } refreshVisibility(); schedule(); };
         // typed numbers may go past the slider's range (only kept above zero where needed)
         out.oninput = () => {
           const v = parseFloat(out.value.replace(',', '.'));
           if (!Number.isFinite(v)) return;
           S[c.k] = c.step >= 1 && Number.isInteger(c.step) && ['colorCount', 'spiralArms'].includes(c.k) ? Math.round(v) : v;
           input.value = v;
+          if (c.view) return c.view();
           if (c.then) { c.then(); for (const r of rows) if (r.c.t === 'range' && r.c !== c) { r.input.value = S[r.c.k]; r.out.value = S[r.c.k]; } }
           refreshVisibility(); schedule();
         };
@@ -483,15 +502,32 @@ function buildControls() {
         // the wall tiles' own colour: a colour field and a filament drop-down
         input = document.createElement('div');
         input.className = 'tilecolour';
+        input.dataset.slot = c.slot;
         const ci = document.createElement('input');
         ci.type = 'color';
-        ci.oninput = () => { S.tileColor = ci.value; syncFilaments(); schedule(); };
-        input.append(ci, filamentPicker('tile'));
+        ci.oninput = () => { S[c.k] = ci.value; syncFilaments(); schedule(); };
+        input.append(ci, filamentPicker(c.slot));
       } else if (c.t === 'color') {
         input = document.createElement('input');
         input.type = 'color';
         input.className = 'single-color';
-        input.oninput = () => { S[c.k] = input.value; schedule(); };
+        input.oninput = () => { S[c.k] = input.value; if (c.view) c.view(); else schedule(); };
+        if (c.swatches) {
+          const pick = input, box = document.createElement('span');
+          box.className = 'led-swatches';
+          box.appendChild(pick);
+          for (const [hex, name] of c.swatches) {
+            const b = document.createElement('button');
+            Object.assign(b, { type: 'button', title: name, className: 'led-swatch' });
+            b.setAttribute('aria-label', name);
+            b.style.background = hex;
+            b.onclick = () => { pick.value = hex; pick.oninput(); };
+            box.appendChild(b);
+          }
+          input = box;
+          input.value = pick.value; // syncControls sets the picker through this
+          Object.defineProperty(input, 'value', { get: () => pick.value, set: (v) => { pick.value = v; } });
+        }
       } else if (c.t === 'file') {
         // the file picker, and a button that gives the panel the picture's proportions
         input = document.createElement('span');
@@ -547,9 +583,9 @@ function syncControls() {
     else if (c.t === 'filaments') syncFilaments();
     else if (c.t === 'tilecolour') {
       const ci = input.querySelector('input[type=color]');
-      ci.value = S.tileColor;
+      ci.value = S[c.k];
       ci.disabled = isPrint() && S.brands.length > 0;
-      ci.title = ci.disabled ? 'Pick the filament next to it (or set Filament maker to RGB for any colour)' : 'Wall tile colour';
+      ci.title = ci.disabled ? 'Pick the filament next to it (or set Filament maker to RGB for any colour)' : c.label + ' colour';
       input.querySelector('.fpick').hidden = !isPrint();
     }
     else if (c.t === 'brands') {
@@ -715,7 +751,8 @@ camera.position.set(0, -250, 1400);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 
-scene.add(new THREE.HemisphereLight('#ffffff', '#8a8378', 1.1));
+const sky = new THREE.HemisphereLight('#ffffff', '#8a8378', 1.1);
+scene.add(sky);
 const sun = new THREE.DirectionalLight('#fff6ea', 2.2);
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
@@ -741,21 +778,64 @@ function disposeGroup() {
   for (const ch of [...group.children]) { ch.geometry.dispose(); [ch.material].flat().forEach((m) => m.dispose()); group.remove(ch); }
 }
 
+// The LEDs behind the panel (src/glow.js)
+let glow = null;
+const isClear = (hex) => filamentFor(hex)?.finish === 'translucent';
+function setGlow(light) {
+  glow?.dispose();
+  glow = light && S.lightGlow ? makeGlow(light.rings, light.depth, Math.max(S.width, S.height), S.ledColor) : null;
+}
+const litTile = (m) => (glow ? litFromBehind(m, glow, { clear: isClear(S.tileColor) ? 1.5 : 0 }) : m);
+// blades: light comes through the tile, or straight through its lightweight windows
+function litBlade(m, hex) {
+  if (!glow) return m;
+  const through = isClear(S.tileColor) ? 1 : S.lightweight ? 0.6 : 0;
+  return litFromBehind(m, glow, isClear(hex) ? { clear: 1.5 * through } : { spill: isClear(S.tileColor) ? S.tileColor : null });
+}
+
+// The frame: in a clear filament it lets the LEDs' light out at the sides and glows
+function frameMaterial() {
+  const hex = frameColour(S);
+  if (!isClear(hex)) return new THREE.MeshStandardMaterial({ color: hex, roughness: 0.9, flatShading: true });
+  const m = new THREE.MeshPhysicalMaterial({ color: hex, roughness: 0.3, transparent: true, opacity: 0.6, clearcoat: 0.5, flatShading: true, depthWrite: false });
+  if (glow) { m.emissive = new THREE.Color(hex).lerp(new THREE.Color('#ffffff'), 0.5).multiply(glow.led); m.emissiveIntensity = 0.55; }
+  return m;
+}
+
+// The light in the room: 1 is day, 0 is off. It fades when the switch is used.
+const ROOM = new THREE.Color('#d9d6cf');
+let roomNow = null, roomTime = 0; // null: nothing drawn yet, the first picture has the right light at once
+const roomGoal = () => (lightOn(S) ? Math.max(0, Math.min(100, S.roomLight ?? 100)) / 100 : 1);
+function setRoom(v) {
+  roomNow = v;
+  const l = 0.006 + 0.994 * v * v; // even steps for the eye; off keeps a trace, so shapes stay readable
+  sky.intensity = 1.1 * l; sun.intensity = 2.2 * l;
+  renderer.toneMappingExposure = 1 + 0.35 * (1 - v); // the eye gets used to the dark
+  scene.background.copy(ROOM).multiplyScalar(l);
+  for (const m of group.children) for (const mat of [m.material].flat()) {
+    if (mat.userData.selfLit) mat.emissiveIntensity = mat.userData.selfLit * l;
+    if (mat.userData.shimmer) mat.opacity = mat.userData.shimmer * (1 - 0.88 * v); // hardly seen by day
+    if (mat.userData.env) mat.envMapIntensity = mat.userData.env * l;
+  }
+}
+
 function rebuildScene() {
   disposeGroup();
   // T = how far the art's back sits in front of whatever carries it
   const T = tiles ? S.tileThickness : S.board ? 0 : 4;
+  const light = tiles?.plan.light, lift = light ? light.depth : 0; // the light frame holds the art off the wall
+  setGlow(light);
   sceneExt = Math.max(S.width, S.height);
   if (S.board) {
     const { mesh, ext } = boardMesh(S, boardContent(S, layout, tiles));
-    mesh.position.z = -T;
+    mesh.position.z = -T - lift;
     group.add(mesh);
     sceneExt = Math.max(sceneExt, 2 * ext);
-    wall.position.z = -T - S.boardThickness - 12; // board hangs slightly off the wall
-  } else wall.position.z = -T - 2;
+    wall.position.z = -T - lift - S.boardThickness - 12; // board hangs slightly off the wall
+  } else wall.position.z = -T - lift - 2;
   // Wall tiles off (and no board): only the blades, no wall behind them, so they can be seen from the back too
   wall.visible = S.mount || S.board;
-  tileMeshes = [];
+  tileMeshes = []; frameMeshes = [];
   if (tiles) {
     tiles.sections.forEach((cs, i) => {
       // quick version: the flat tile with its lightweight windows
@@ -764,11 +844,18 @@ function rebuildScene() {
       const g = geometryFrom(fromManifold(man), -T);
       man.delete(); if (flat) flat.delete();
       const col = new THREE.Color(S.tileColor).offsetHSL(0, 0, i % 2 ? -0.04 : 0);
-      const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: col, roughness: 0.9, flatShading: true }));
+      const mesh = new THREE.Mesh(g, litTile(new THREE.MeshStandardMaterial({ color: col, roughness: 0.9, flatShading: true })));
       mesh.receiveShadow = true; mesh.castShadow = true;
       group.add(mesh);
       tileMeshes.push(mesh);
     });
+    if (light) for (const seg of light.segments) {
+      const g = geometryFrom(lightSegment(Wasm, S, tiles.plan, seg, true).mesh, -T - lift);
+      const mesh = new THREE.Mesh(g, frameMaterial());
+      mesh.receiveShadow = true; mesh.castShadow = !isClear(frameColour(S));
+      group.add(mesh);
+      frameMeshes.push(mesh);
+    }
     scheduleTileDetail();
   } else if (!S.board && S.mount) addBoard();
   pieceMeshes = []; pieceJob = null;
@@ -780,11 +867,23 @@ function rebuildScene() {
   humanBox = null;
   if (S.human) addHuman(half, T);
   else floor.visible = false;
+  if (glow && !S.board && S.showPieces) {
+    // what the wall round the panel gets: the average colour of what glows
+    const seen = layout.pieces.map((p) => S.palette[p.color]).filter(isClear), c = new THREE.Color(0, 0, 0);
+    for (const hex of seen) c.add(new THREE.Color(hex));
+    c.multiplyScalar((isClear(S.tileColor) || S.lightweight ? 1 : 0) / Math.max(1, layout.pieces.length));
+    if (isClear(S.tileColor)) c.add(new THREE.Color(S.tileColor).multiplyScalar(0.12));
+    // a clear frame lets light out at the sides, right onto the wall
+    if (isClear(frameColour(S))) c.add(new THREE.Color(frameColour(S)).lerp(new THREE.Color('#ffffff'), 0.5).multiplyScalar(0.45));
+    // (the strip's own colour comes on top, in the sheet's material)
+    group.add(wallShimmer(glow, c, wall.position.z + 0.5));
+  }
   finishScene();
+  setRoom(roomNow ?? roomGoal());
 }
 
 let sceneExt = 600;
-let tileMeshes = [];
+let tileMeshes = [], frameMeshes = [];
 
 function geometryFrom(m, dz = 0) {
   const arr = [];
@@ -920,18 +1019,21 @@ function pieceMaterial(hex) {
   const f = filamentFor(hex);
   if (f?.finish === 'silk') {
     const m = new THREE.MeshStandardMaterial({ color: hex, metalness: 0.55, roughness: 0.3, envMap: studio(), envMapIntensity: 0.9, flatShading: true });
+    m.userData.env = 0.9;
     if (f.dual) dualColour(m, f.dual);
-    return m;
+    return litBlade(m, hex);
   }
   if (f?.finish === 'translucent') {
-    return new THREE.MeshPhysicalMaterial({
+    const m = new THREE.MeshPhysicalMaterial({
       color: hex, roughness: 0.25, transparent: true, opacity: 0.72,
       emissive: hex, emissiveIntensity: 0.18, clearcoat: 0.6, flatShading: true,
     });
+    m.userData.selfLit = 0.18;
+    return litBlade(m, hex);
   }
   const m = new THREE.MeshStandardMaterial({ color: hex, roughness: f?.finish === 'matte' ? 0.85 : f?.finish === 'glossy' ? 0.4 : 0.55, flatShading: true });
   if (f?.dual) dualColour(m, f.dual);
-  return m;
+  return litBlade(m, hex);
 }
 
 // Wood: the palette colour is the wood tone (or stain); a procedural grain
@@ -996,7 +1098,7 @@ function fitBrands(palette) {
 }
 // the wall tiles' colour moved onto the makers' nearest filament, like the palette
 function fitTile() {
-  if (isPrint() && S.brands?.length) S.tileColor = snapPalette([S.tileColor], S.brands, 1)[0];
+  if (isPrint() && S.brands?.length) for (const k of ['tileColor', 'frameColor']) S[k] = snapPalette([S[k] || DEFAULTS[k]], S.brands, 1)[0];
 }
 // Filament pickers: one per colour, a button with a swatch that opens a
 // searchable list of swatches (own shelf, then each picked maker by line).
@@ -1021,7 +1123,12 @@ function previewColour(i, hex) {
     tileMeshes.forEach((m, k) => m.material.color.set(hex).offsetHSL(0, 0, k % 2 ? -0.04 : 0));
     return;
   }
-  if (hoverPreview?.tile) endPreview();
+  if (i === 'frame') {
+    hoverPreview = { frame: true };
+    frameMeshes.forEach((m) => m.material.color.set(hex));
+    return;
+  }
+  if (hoverPreview?.tile || hoverPreview?.frame) endPreview();
   const mesh = group.children.find((m) => m.userData.colour === i);
   if (!mesh) return;
   if (!hoverPreview || hoverPreview.mesh !== mesh) { endPreview(); hoverPreview = { mesh, original: mesh.material }; }
@@ -1031,6 +1138,11 @@ function previewColour(i, hex) {
 }
 function endPreview() {
   if (!hoverPreview) return;
+  if (hoverPreview.frame) {
+    frameMeshes.forEach((m) => m.material.color.set(frameColour(S)));
+    hoverPreview = null;
+    return;
+  }
   if (hoverPreview.tile) {
     tileMeshes.forEach((m, k) => m.material.color.set(S.tileColor).offsetHSL(0, 0, k % 2 ? -0.04 : 0));
     hoverPreview = null;
@@ -1051,8 +1163,9 @@ function closePicker() {
 }
 document.addEventListener('pointerdown', (e) => { if (openPicker && !openPicker.contains(e.target)) closePicker(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && openPicker) { const b = openPicker.querySelector('.fpick-btn'); closePicker(); b.focus(); } });
-// i: palette slot 0..5, or 'tile' for the wall tiles
-const slotColour = (i) => (i === 'tile' ? S.tileColor : S.palette[i]);
+// i: palette slot 0..5, or 'tile' / 'frame' for the wall tiles and the light frame
+const SLOTS = { tile: 'tileColor', frame: 'frameColor' };
+const slotColour = (i) => (i in SLOTS ? S[SLOTS[i]] : S.palette[i]);
 function filamentPicker(i) {
   const el = document.createElement('div');
   el.className = 'fpick';
@@ -1073,7 +1186,7 @@ function filamentPicker(i) {
     list.onfocusin = (e) => { const b = e.target.closest('button[data-hex]'); if (b) previewColour(i, b.dataset.hex); };
     list.onclick = (e) => {
       const b = e.target.closest('button[data-hex]'); if (!b) return;
-      if (i === 'tile') S.tileColor = b.dataset.hex; else S.palette[i] = b.dataset.hex;
+      if (i in SLOTS) S[SLOTS[i]] = b.dataset.hex; else S.palette[i] = b.dataset.hex;
       closePicker(); syncControls(); schedule(); btn.focus();
     };
     const find = pop.querySelector('.fpick-find');
@@ -1101,7 +1214,7 @@ function syncFilaments() {
     el.querySelector('.fpick-btn').title = f ? f.name : hex;
   };
   document.querySelectorAll('.filaments .fpick').forEach((el, i) => show(el, S.palette[i], `Colour ${i + 1}`));
-  document.querySelectorAll('.tilecolour .fpick').forEach((el) => show(el, S.tileColor, 'Tiles'));
+  document.querySelectorAll('.tilecolour .fpick').forEach((el) => { const i = el.parentElement.dataset.slot; show(el, slotColour(i), i === 'frame' ? 'Frame' : 'Tiles'); });
 }
 
 function finishScene() {
@@ -1155,7 +1268,12 @@ function resize() {
 }
 new ResizeObserver(resize).observe(view);
 
-renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+renderer.setAnimationLoop(() => {
+  controls.update();
+  const now = performance.now(), dt = Math.min(200, now - roomTime), goal = roomGoal();
+  roomTime = now;
+  if (roomNow !== null && roomNow !== goal) setRoom(Math.abs(goal - roomNow) < 0.01 ? goal : goal + (roomNow - goal) * Math.exp(-dt / 120));
+  renderer.render(scene, camera); });
 
 // ---------- placing the uploaded picture ----------
 // "Move image": the picture lies see-through over the art; drag it with the
@@ -1294,7 +1412,7 @@ const statsEl = document.getElementById('statsBody');
 // their lean or twist), a plain warning goes quiet. Any
 // change to the design switches them all on again.
 const warnOff = { key: '', off: new Set() };
-const designKey = () => JSON.stringify({ ...S, human: 0 }); // the scale figure is not part of the design
+const designKey = () => JSON.stringify({ ...S, human: 0, roomLight: 0, ledColor: 0 }); // the scale figure is not part of the design
 let warnItems = []; // { id, text, cls: 'warn' | 'err', pieces, safety }
 // "1 blade leans" / "2 blades lean"
 const pl = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -1321,7 +1439,15 @@ function warningItems(L, shallowPieces) {
   // the keyhole never takes a click pin; where the pins leave no room it moves off
   // centre (the panel then hangs crooked on one nail) or is left out
   const plan = tiles && tiles.plan;
-  if (plan && S.keyhole) {
+  if (plan && lightOn(S)) {
+    const light = plan.light;
+    if (!light) items.push({ id: 'light', cls: 'err', pieces: [], text: '<b>⛔ No light frame:</b> the panel is too small or too narrow for it' });
+    else if (light.loose.length > plan.tiles.length / 2 || !light.pins.length) items.push({ id: 'light', cls: 'warn', pieces: [], text: `Only ${plan.tiles.length - light.loose.length} of ${plan.tiles.length} tiles click onto the light frame, the others hang on their neighbours: use bigger tiles` });
+    if (light && filamentFor(S.tileColor)?.finish !== 'translucent') items.push({ id: 'lightcolour', cls: 'warn', pieces: [], text: 'LED backlight: the wall tiles are not in a translucent filament, so hardly any light comes through. Pick a translucent one under Colour' });
+    if (light && !isClear(frameColour(S)) && new THREE.Color(frameColour(S)).getHSL({}).l < 0.6) items.push({ id: 'framecolour', cls: 'warn', pieces: [], text: 'LED backlight: a dark light frame swallows much of the light. White (or another light colour) throws it back into the box' });
+    if (light && S.keyhole && !light.keyhole) items.push({ id: 'keyhole', cls: 'warn', pieces: [], text: 'No room for the keyhole in the light frame: hang it with the wall screws' });
+  }
+  if (plan && S.keyhole && !lightOn(S)) {
     const kh = plan.keyhole;
     if (!kh) items.push({ id: 'keyhole', cls: 'warn', pieces: [], text: 'No room for the keyhole between the click pins: hang the panel with the wall screws (or use bigger pieces)' });
     else if (Math.abs(kh.offCentre) > 1.01) items.push({ id: 'keyhole', cls: 'warn', pieces: L.pieces.filter((p) => p.tile === kh.tile),
@@ -1498,7 +1624,7 @@ function regenerate() {
   const ms = performance.now() - t0;
   let plates = [];
   try { plates = packPlates(S, layout); } catch (e) { /* too big */ }
-  const est = estimate(S, layout, tiles ? tiles.sections : null, tiles ? tiles.holes : null);
+  const est = estimate(S, layout, tiles ? tiles.sections : null, tiles ? tiles.holes : null, tiles ? tiles.plan : null);
   lastStats = { pieces: layout.pieces.length, plates: plates.length, grams: est.grams };
   lastPrice = SHOW_PRICE ? estimatePrice(S, lastStats) : null;
   document.querySelector('#cta .price').hidden = !SHOW_PRICE;
@@ -1514,6 +1640,7 @@ function regenerate() {
     <div><b>${fmtGrams(est.grams)}</b> ${(MATERIALS[S.material] || MATERIALS.pla).name} · ${est.metres.toFixed(0)} m</div>
     <div class="swatches">${counts.map((n, c) => `<span title="${filamentFor(S.palette[c]) ? filamentFor(S.palette[c]).name + ': ' : ''}${n} pieces, ${fmtGrams(est.perColor[c] || 0)}"><i style="background:${swatchBg(S.palette[c])}"></i>${n} · ${fmtGrams(est.perColor[c] || 0)}</span>`).join('')}${est.tileGrams ? `<span title="wall tiles${filamentFor(S.tileColor) ? ': ' + filamentFor(S.tileColor).name : ''}"><i style="background:${swatchBg(S.tileColor)}"></i>tiles · ${fmtGrams(est.tileGrams)}</span>` : ''}</div>
     ${tiles ? `<div><b>${tiles.plan.tiles.length}</b> wall tiles · ${tiles.plan.tiles.reduce((a, t) => a + t.screws.length, 0)} screws · ${tiles.plan.tabs.length} tabs${tiles.plan.connectors.length ? ` · ${tiles.plan.connectors.length} connectors` : ''}${tiles.plan.keyhole ? ' · keyhole' : ''}</div>` : ''}
+    ${tiles?.plan.light ? `<div>Light frame: <b>${tiles.plan.light.segments.length}</b> parts · ${fmtGrams(est.frameGrams)} · ${(stripLength(tiles.plan) / 1000).toFixed(1)} m LED strip</div>` : ''}
     ${layout.trimmed || layout.dropped ? `<div>${layout.trimmed} edge pieces trimmed${layout.dropped ? `, ${layout.dropped} slivers left out` : ''}</div>` : ''}
     ${layout.cutLimited ? `<div>${layout.cutLimited} edge blades lean or twist less to stay inside the edge cut</div>` : ''}
     ${layout.smooth ? `<div>Smooth tops${layout.snapped ? `: ${layout.snapped} tips snapped to their neighbours` : ''}</div>` : ''}
@@ -1676,13 +1803,15 @@ function renderShots() {
     ['render_front.jpg', [0, -d * 0.04, d]],
     ['render_side.jpg', [d * 0.8 * Math.sin(a), d * 0.1, d * 0.8 * Math.cos(a)], [artHalf * 0.12, 0, 0]],
   ];
-  const canvases = [];
+  if (glow) views.push(['render_glow.jpg', views[0][1], undefined, 0]); // the same in the dark
+  const canvases = [], roomWas = roomNow;
   try {
     hide.forEach((m) => { m.visible = false; });
     floor.visible = false;
     renderer.setPixelRatio(1);
     renderer.setSize(W, H, false);
-    for (const [name, pos, look = [0, 0, 0]] of views) {
+    for (const [name, pos, look = [0, 0, 0], room = 1] of views) {
+      setRoom(room);
       const cam = new THREE.PerspectiveCamera(35, W / H, 1, 20000);
       cam.position.set(...pos);
       cam.lookAt(...look); // the side view looks a bit past the centre, so the panel sits in the middle
@@ -1695,6 +1824,7 @@ function renderShots() {
   } catch (e) { console.error(e); } finally {
     hide.forEach((m) => { m.visible = true; });
     floor.visible = floorWas;
+    setRoom(roomWas);
     renderer.setPixelRatio(ratio);
     renderer.setSize(size.x, size.y, false);
     renderer.render(scene, camera);
@@ -1771,13 +1901,16 @@ document.getElementById('loadProject').onchange = async (e) => {
 };
 const boardBtn = document.getElementById('toggleBoard');
 const humanBtn = document.getElementById('toggleHuman');
-function syncBoardBtn() { boardBtn.classList.toggle('active', !!S.board); humanBtn.classList.toggle('active', !!S.human); }
+const roomBtn = document.getElementById('toggleRoom');
+function syncBoardBtn() { boardBtn.classList.toggle('active', !!S.board); humanBtn.classList.toggle('active', !!S.human); roomBtn.hidden = !lightOn(S); roomBtn.classList.toggle('active', S.roomLight >= 50); }
+// the light switch: only the view changes, nothing is built again
+roomBtn.onclick = () => { S.roomLight = S.roomLight >= 50 ? 0 : 100; syncControls(); syncBoardBtn(); updateURL(); };
 humanBtn.onclick = () => { S.human = !S.human; syncControls(); syncBoardBtn(); schedule(); };
 boardBtn.onclick = () => { S.board = !S.board; syncControls(); syncBoardBtn(); schedule(); };
 document.getElementById('fitView').onclick = () => { frameCamera(true); };
 // Randomize: start from the default preset (Mountain landscape) and roll every block (randomize.js). The
 // blocks that are about how it is built and shown stay as they are.
-const KEEP_BLOCKS = ['Material', 'View', 'Back & mounting', 'Scale figure (preview)', 'Printing'];
+const KEEP_BLOCKS = ['Material', 'View', 'Back & mounting', 'LED backlight', 'Scale figure (preview)', 'Printing'];
 function keptValues() {
   const out = {};
   for (const [title, ctrls] of SECTIONS) if (KEEP_BLOCKS.includes(title)) for (const c of ctrls) if (c.k in S) out[c.k] = structuredClone(S[c.k]);

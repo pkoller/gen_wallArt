@@ -404,3 +404,30 @@ export function pieceSolid(W, s, p) {
     k.free();
   }
 }
+
+// The click pin: a hollow sleeve with a barb, split into four springy fingers. It
+// stands in a moat md deep, so the fingers start deep down and are long enough to
+// bend without breaking. z = 0 is the face it stands on. h: its height above it.
+export function clickPin(W, k, d, md, h = d.PIN_H) {
+  const { PIN_R: r, BARB: b, PIN_IN: ri, FILLET: rf0, FILLET_IN: rfi, ROOT } = d, zb = h - (d.PIN_H - d.barbZ);
+  // quarter circle from (x0, y0) to (x1, y1) around (cx, cy)
+  const arc = (cx, cy, rad, a0, a1, n = 8) => Array.from({ length: n + 1 }, (_, i) => {
+    const a = a0 + ((a1 - a0) * i) / n;
+    return [cx + rad * Math.cos(a), cy + rad * Math.sin(a)];
+  });
+  const z0 = -md; // the moat floor, below the tile's top face
+  const rf = Math.min(rf0, md); // a shallow moat: a smaller fillet (it stays below the tile's face)
+  // outside: from the moat floor at r + rf up to the sleeve at z0 + rf (concave)
+  const profile = k(new W.CrossSection([[[0, z0 - 0.3], [r + rf, z0 - 0.3], [r + rf, z0], ...arc(r + rf, z0 + rf, rf, -Math.PI / 2, -Math.PI).slice(1, -1), [r, z0 + rf], [r, zb - b], [r + b, zb], [r - 0.3, h], [0, h]]]));
+  let pin = k(profile.revolve(64));
+  const fz = z0 + ROOT; // the fingers start here (solid ring below)
+  // the bore, with its bottom edge rounded: a fillet in the inside corner
+  const bore = k(new W.CrossSection([[[0, fz], ...arc(ri - rfi, fz + rfi, rfi, -Math.PI / 2, 0), [ri, h + 1], [0, h + 1]]]));
+  pin = k(pin.subtract(k(bore.revolve(48))));
+  // two crossing slots with round ends: a square corner is where a pin cracks
+  const sr = d.SLOT / 2, L = 2 * (r + 2);
+  const slot = k(k(W.Manifold.cube([d.SLOT, L, h - fz + 1], true).translate([0, 0, fz + sr + (h - fz + 1) / 2]))
+    .add(k(W.Manifold.cylinder(L, sr, sr, 24, true).rotate([90, 0, 0]).translate([0, 0, fz + sr]))));
+  pin = k(k(pin.subtract(slot)).subtract(k(slot.rotate([0, 0, 90]))));
+  return pin;
+}
