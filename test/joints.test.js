@@ -52,6 +52,38 @@ for (const [name, s] of DESIGNS) {
   });
 }
 
+// Where the tabs sit on a seam, on designs whose pieces leave them room
+const ROOMY = ['Defaults', 'Big Autumn circle', 'Greenwall', 'Ocean flow', 'White lava', 'Silk waves', 'Square ring', 'Lava'];
+for (const [name, s] of DESIGNS.filter(([n]) => ROOMY.includes(n))) {
+  describe(`${name}: tabs along a seam`, () => {
+    const { plan } = planned(s);
+    const seams = plan.seams.map((q) => ({ ...q, us: plan.tabs.filter((t) => (t.ia === q.ia && t.ib === q.ib) || (t.ia === q.ib && t.ib === q.ia)).sort((a, b) => a.u - b.u) }));
+
+    test('a seam is measured once along its length', () => {
+      for (const q of seams) assert.ok(Math.abs(q.along - q.length) < 0.1 * q.length + 3, `tiles ${q.a} and ${q.b}: ${q.along.toFixed(0)} for ${q.length.toFixed(0)} mm`);
+    });
+
+    test('a single tab sits in the middle', () => {
+      for (const q of seams.filter((x) => x.us.length === 1)) assert.ok(Math.abs(q.us[0].u - q.along / 2) < 1.5, `tiles ${q.a} and ${q.b}`);
+    });
+
+    test('of several, the outer ones leave no loose end', () => {
+      for (const q of seams.filter((x) => x.us.length > 1)) {
+        const a = q.us[0], b = q.us[q.us.length - 1];
+        const loose = Math.max(a.u - a.z.HW / 2, q.along - b.u - b.z.HW / 2);
+        assert.ok(loose < 25, `tiles ${q.a} and ${q.b}: ${loose.toFixed(0)} mm`);
+      }
+    });
+
+    test('the ones between are spread evenly', () => {
+      for (const q of seams.filter((x) => x.us.length > 2)) {
+        const u = q.us.map((t) => t.u), step = (u[u.length - 1] - u[0]) / (u.length - 1);
+        u.forEach((v, i) => assert.ok(Math.abs(v - u[0] - i * step) < 0.25 * step, `tiles ${q.a} and ${q.b}: ${u.map((x) => x.toFixed(0))}`));
+      }
+    });
+  });
+}
+
 test('no tabs when connectors are switched off', () => {
   const { plan } = planned(design({ connectors: 0 }));
   assert.equal(plan.tabs.length, 0);

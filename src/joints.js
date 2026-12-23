@@ -164,6 +164,7 @@ export const tabsClash = (a, b) => footprint(a).some((p) => (Array.isArray(b) ? 
 
 // Finds the tabs: plan.tabs = [{ n, a, b (tile numbers, the tab grows from a
 // into b), x, y, ang, z }]. sections: the outlines from tileSections.
+// u: how far along its seam (0 to the seam's `along`).
 // Also plan.seams (every pair of tiles that meet) and plan.outlines (the tiles'
 // outlines without any gap), or nothing when connectors are switched off.
 // limit: a tile with its tabs must not get bigger than this (the build plate).
@@ -201,7 +202,7 @@ export function planTabs(W, s, plan, sections, limit = Infinity) {
           // straight on from a corner that points into Q
           const turn = Math.atan2((bx - ax) * (qy - by) - (by - ay) * (qx - bx), (bx - ax) * (qx - bx) + (by - ay) * (qy - by));
           if (turn > 0.35 && turn < 1.8 && Q.touches(bx, by, 0.4)) list.push({ x: bx, y: by, ang: ang + turn / 2, len: 0, corner: true });
-          const n = Math.max(1, Math.round(len / 1.5));
+          const n = Math.max(1, Math.round(len / 1.5)) | 1; // odd: the edge's middle is one of the spots
           for (let i = 0; i < n; i++) {
             const t = (i + 0.5) / n, x = ax + (bx - ax) * t, y = ay + (by - ay) * t;
             if (Q.touches(x, y, 0.4)) list.push({ x, y, ang, len: len / n });
@@ -211,7 +212,7 @@ export function planTabs(W, s, plan, sections, limit = Infinity) {
       };
       const ab = along(A, B), ba = along(B, A);
       const len = ab.reduce((m, q) => m + q.len, 0);
-      if (len > 4) seams.push({ a, b, len, ab, ba });
+      if (len > 4) seams.push({ a, b, len, ab, ba, line: seamLine(ab) });
     }
     const placed = [];
     // short seams choose first
@@ -223,59 +224,78 @@ export function planTabs(W, s, plan, sections, limit = Infinity) {
         for (const [from, to, spots] of [[q.a, q.b, q.ab], [q.b, q.a, q.ba]]) {
           for (const c of tabSpots(s, z, spots, out[from], out[to], obst[to], plan.tiles[to].screws)) {
             if (near.some((t) => Math.hypot(t.x - c.x, t.y - c.y) < 60 && tabsClash(t, c))) continue;
-            const t = { ...c, ia: from, ib: to, v: 12 * Math.min(1, c.room / 2) + 8 * (sizes.length - 1 - i) - (c.corner ? 6 : 0) };
+            const t = { ...c, ia: from, ib: to, u: q.line.at(c.x, c.y), cost: SMALLER * i + (c.corner ? 3 : 0) + 2 * (1 - Math.min(1, c.room / 2)) };
             if (fitsPlate(t)) all.push(t);
           }
         }
-        // enough big ones: no need to look for smaller ones
-        set = chooseTabs(all.filter((c) => !c.screws.length), want, q.len);
-        if (set.length >= want) break;
+        // nothing smaller can do better: it costs SMALLER more per size
+        set = chooseTabs(all.filter((c) => !c.screws.length), want, q.line.length);
+        if (set.length >= want && set.worst <= SMALLER * (i + 1)) break;
       }
       // only screws in the way: the seam keeps a tab and the screw goes
-      if (!set.length) set = chooseTabs(all, 1, q.len);
+      if (!set.length) set = chooseTabs(all, 1, q.line.length);
       for (const t of set) {
         if (t.screws.length) plan.tiles[t.ib].screws = plan.tiles[t.ib].screws.filter((x) => !t.screws.includes(x));
         placed.push(t);
         boxes[t.ia] = grown(t);
       }
-      plan.seams.push({ ia: q.a, ib: q.b, a: plan.tiles[q.a].n, b: plan.tiles[q.b].n, length: q.len, tabs: set.length });
+      plan.seams.push({ ia: q.a, ib: q.b, a: plan.tiles[q.a].n, b: plan.tiles[q.b].n, length: q.len, along: q.line.length, tabs: set.length });
     }
     placed.sort((m, n) => Math.min(m.ia, m.ib) - Math.min(n.ia, n.ib) || Math.max(m.ia, m.ib) - Math.max(n.ia, n.ib) || n.y - m.y || m.x - n.x);
-    plan.tabs = placed.map((t, i) => ({ n: i + 1, a: plan.tiles[t.ia].n, b: plan.tiles[t.ib].n, ia: t.ia, ib: t.ib, x: t.x, y: t.y, ang: t.ang, corner: t.corner, z: t.z, room: t.room }));
+    plan.tabs = placed.map((t, i) => ({ n: i + 1, a: plan.tiles[t.ia].n, b: plan.tiles[t.ib].n, ia: t.ia, ib: t.ib, x: t.x, y: t.y, ang: t.ang, corner: t.corner, z: t.z, room: t.room, u: t.u }));
   } finally { k.free(); }
 }
 
-// Up to `want` of the spots: big tabs with room around them, well spread
-function chooseTabs(spots, want, len) {
+// How far along the seam a point lies: { length, at(x, y) }. ab: the spots on one
+// tile's outline, in outline order (which may start in the middle of the seam).
+// Corner spots do not count: they come before the edge they end.
+function seamLine(spots) {
+  const ab = spots.filter((q) => !q.corner);
+  const far = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
+  let start = 0, gap = -1;
+  ab.forEach((p, i) => { const d = far(p, ab[(i + ab.length - 1) % ab.length]); if (d > gap) { gap = d; start = i; } });
+  const pts = [...ab.slice(start), ...ab.slice(0, start)];
+  let u = 0;
+  const line = pts.map((p, i) => ({ x: p.x, y: p.y, u: (u += i ? far(p, pts[i - 1]) : p.len / 2) }));
+  return {
+    length: u + pts[pts.length - 1].len / 2,
+    at: (x, y) => line.reduce((m, p) => { const d = Math.hypot(p.x - x, p.y - y); return d < m.d ? { d, u: p.u } : m; }, { d: Infinity, u: 0 }).u,
+  };
+}
+
+const SMALLER = 3;
+// Up to `want` of the spots. One tab goes in the middle of the seam. Of several,
+// the outer two go as far out as they can, so no end of a seam is left loose, and
+// the others are spread evenly between them. cost (mm): a smaller tab, one on a
+// corner or one with little room must gain that much to be taken instead. worst: what
+// the least well placed one still costs.
+function chooseTabs(spots, want, length) {
   if (!spots.length) return [];
-  // the best few of every stretch of seam are enough
-  const cells = new Map();
-  for (const c of spots) {
-    const key = Math.round(c.x / 8) + ',' + Math.round(c.y / 8);
-    const best = cells.get(key);
-    if (!best || c.v > best.v) cells.set(key, c);
-  }
-  const cs = [...cells.values()];
-  const one = cs.reduce((a, c) => (c.v > a.v ? c : a));
-  if (want === 1) return [one];
-  let best = null;
-  for (let i = 0; i < cs.length; i++) for (let j = i + 1; j < cs.length; j++) {
-    const a = cs[i], b = cs[j], d = Math.hypot(a.x - b.x, a.y - b.y);
-    if (d < 20) continue;
-    const v = a.v + b.v + Math.min(d, 0.4 * len);
-    if ((!best || v > best.v) && !tabsClash(a, b)) best = { v, set: [a, b] };
-  }
-  if (!best) return [one];
-  const set = best.set;
-  while (set.length < want) {
-    let next = null;
-    for (const c of cs) {
-      const d = Math.min(...set.map((a) => Math.hypot(a.x - c.x, a.y - c.y)));
-      if (d < 30 || (next && c.v + d <= next.v) || set.some((a) => tabsClash(a, c))) continue;
-      next = { v: c.v + d, c };
+  const best = (miss, list = spots) => list.reduce((m, c) => { const v = miss(c) + c.cost; return !m || v < m.v ? { v, c } : m; }, null)?.c;
+  const middle = () => {
+    const miss = (c) => Math.abs(c.u - length / 2), c = best(miss);
+    return Object.assign([c], { worst: miss(c) + c.cost });
+  };
+  if (want === 1) return middle();
+  // the seam left loose outside a tab at either end
+  const before = (c) => Math.max(0, c.u - c.z.HW / 2), after = (c) => Math.max(0, length - c.u - c.z.HW / 2);
+  const apart = (a, c) => Math.hypot(a.x - c.x, a.y - c.y) >= 20 && !tabsClash(a, c);
+  const top = (miss) => spots.map((c) => ({ c, v: miss(c) + c.cost })).sort((a, b) => a.v - b.v);
+  const firsts = top(before), lasts = top(after);
+  let pair = null;
+  for (const a of firsts) {
+    if (pair && a.v + lasts[0].v >= pair.v) break;
+    for (const b of lasts) {
+      if (pair && a.v + b.v >= pair.v) break;
+      if (a.c.u < b.c.u && apart(a.c, b.c)) { pair = { v: a.v + b.v, set: [a.c, b.c] }; break; }
     }
-    if (!next) break;
-    set.push(next.c);
+  }
+  if (!pair) return middle();
+  const [a, b] = pair.set, set = Object.assign([a, b], { worst: pair.v }), step = (b.u - a.u) / (want - 1);
+  for (let n = 1; n < want - 1; n++) {
+    const u = a.u + n * step;
+    const c = best((q) => Math.abs(q.u - u), spots.filter((q) => Math.abs(q.u - u) < step / 2 && set.every((o) => apart(o, q))));
+    if (c) { set.push(c); set.worst = Math.max(set.worst, Math.abs(c.u - u) + c.cost); }
   }
   return set;
 }
